@@ -279,8 +279,10 @@ export default async function ({ addon, console, msg }) {
         preventUpdate = true;
         manager.classList.add("freeze");
         this._editing = true;
-        // 编辑态载入完整值（覆盖可能截断的预览），失焦写回时才不会丢数据
-        this.input.value = this.scratchVariable.value.join("\n");
+        // 编辑态载入完整值（覆盖可能截断的预览），失焦写回时才不会丢数据。
+        // 走 updateValue 而非直接 value.join：普通变量的 value 是 number/string，
+        // 只有 list 才是数组，直接 join 会抛 "value.join is not a function"。
+        this.updateValue(true);
       });
 
       input.addEventListener("blur", (e) => {
