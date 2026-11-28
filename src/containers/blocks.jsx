@@ -633,6 +633,28 @@ class Blocks extends React.Component {
     }
 
     onWorkspaceUpdate (data) {
+        // A single workspace update can be emitted recursively (BLOCKS_NEED_UPDATE
+        // during a sprite switch, for instance). Rebuilding the workspace twice
+        // leaves the second copy registered with the VM's block listener, which
+        // then writes orphaned blocks into target.blocks on every later edit.
+        // Serialise the updates and keep only the latest pending one.
+        if (this._updatingWorkspace) {
+            this._pendingWorkspaceUpdate = data;
+            return;
+        }
+        this._updatingWorkspace = true;
+        try {
+            this._applyWorkspaceUpdate(data);
+        } finally {
+            this._updatingWorkspace = false;
+            if (this._pendingWorkspaceUpdate) {
+                const next = this._pendingWorkspaceUpdate;
+                this._pendingWorkspaceUpdate = null;
+                this.onWorkspaceUpdate(next);
+            }
+        }
+    }
+    _applyWorkspaceUpdate (data) {
         // Switching sprites or reloading the project rebuilds the flyout, so drop
         // the throttle and let the next targetsUpdate write the new x/y immediately.
         this._flyoutXYLastWrite = 0;
@@ -664,6 +686,13 @@ class Blocks extends React.Component {
         // Remove and reattach the workspace listener (but allow flyout events)
         this.workspace.removeChangeListener(this.captureFrames);
         this.workspace.removeChangeListener(this.props.vm.blockListener);
+        // Bring every cached stack back into the DOM before a full rebuild. A
+        // stack left in the offscreen layer across a sprite switch can be picked
+        // up by the VM listener and duplicated into the project's block table.
+        const cullingEnabled = getSetting(SETTING_VIEWPORT_CULLING);
+        if (cullingEnabled && typeof this.workspace.setViewportCullingEnabled === 'function') {
+            this.workspace.setViewportCullingEnabled(false);
+        }
         const dom = this.ScratchBlocks.Xml.textToDom(data.xml);
         try {
             this.ScratchBlocks.Xml.clearWorkspaceAndLoadFromXml(dom, this.workspace);
@@ -681,6 +710,9 @@ class Blocks extends React.Component {
                 error.message = `Workspace Update Error: ${error.message}`;
             }
             log.error(error);
+        }
+        if (cullingEnabled && typeof this.workspace.setViewportCullingEnabled === 'function') {
+            this.workspace.setViewportCullingEnabled(true);
         }
         this.workspace.addChangeListener(this.props.vm.blockListener);
         this.workspace.addChangeListener(this.captureFrames);
