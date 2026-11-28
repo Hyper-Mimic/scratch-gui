@@ -47,6 +47,7 @@ import {findTopBlock} from '../lib/backpack/code-payload.js';
 import {insertBackpackBlocks} from '../lib/backpack/insert-blocks.js';
 import {makeBackpackMenuOption} from '../lib/backpack/add-selection.js';
 import {initFrameBackpack, shiftFramesXml} from '../lib/frame-backpack/index.js';
+import {installMonitorStyleMenu} from '../lib/monitor-style.js';
 import {gentlyRequestPersistentStorage} from '../lib/tw-persistent-storage.js';
 import {onPaletteResizeChange} from '../lib/resize-palette/index.js';
 import {
@@ -111,6 +112,9 @@ class Blocks extends React.Component {
         // tile by dragging it there (lib/frame-backpack). The insert helper is handed over rather
         // than imported by that module, which would close a cycle.
         initFrameBackpack(this.ScratchBlocks, props.vm, insertBackpackBlocks);
+        // "Restore monitor to default style" on variable/list reporter blocks,
+        // including the copies that live in the tool palette's flyout.
+        installMonitorStyleMenu(this.ScratchBlocks, props.vm);
 
         bindAll(this, [
             'attachVM',
