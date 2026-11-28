@@ -16,11 +16,12 @@ const MenuBarHOC = function (WrappedComponent) {
             ]);
         }
         confirmReadyToReplaceProject (message) {
-            let readyToReplaceProject = true;
             if (this.props.projectChanged && !this.props.canCreateNew) {
-                readyToReplaceProject = this.props.confirmWithMessage(message);
+                // May be a Promise (the alert-card based guiConfirm) or a plain
+                // boolean (legacy callers / test mocks); both work with await.
+                return this.props.confirmWithMessage(message);
             }
-            return readyToReplaceProject;
+            return true;
         }
         shouldSaveBeforeTransition () {
             return (this.props.canSave && this.props.projectChanged);

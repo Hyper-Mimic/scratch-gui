@@ -17,9 +17,37 @@ import {AlertLevels} from './alerts/index.jsx';
 import {showConfirmAlert} from '../reducers/alerts';
 
 let dispatchRef = null;
+let playerOnly = false;
 
-export const setAlertDialogDispatch = dispatch => {
+/**
+ * @param {Function} dispatch the store dispatch to route cards through
+ * @param {{playerOnly?: boolean}} [options] whether that store belongs to the
+ *     project (player) page. Those pages never render the alert stack, so a
+ *     dialog dispatched there would hang its caller forever; answer with a
+ *     safe default instead.
+ */
+export const setAlertDialogDispatch = (dispatch, {playerOnly: isPlayerOnly = false} = {}) => {
     dispatchRef = dispatch;
+    playerOnly = !!isPlayerOnly;
+};
+
+export const clearAlertDialogDispatch = dispatch => {
+    if (dispatchRef === dispatch) {
+        dispatchRef = null;
+        playerOnly = false;
+    }
+};
+
+const inProjectPage = () => {
+    if (playerOnly) return true;
+    try {
+        const store = typeof window === 'undefined' ? null : window.ReduxStore;
+        const state = store && typeof store.getState === 'function' ? store.getState() : null;
+        return !!(state && state.scratchGui && state.scratchGui.mode &&
+            state.scratchGui.mode.isPlayerOnly);
+    } catch (e) {
+        return false;
+    }
 };
 
 const textOf = content => (
@@ -33,6 +61,9 @@ export const guiConfirm = ({
     cancelLabel,
     level = AlertLevels.WARN
 }) => {
+    // Never put an editor dialog on the project page. The card stack is not
+    // mounted there, so there is nobody to answer it.
+    if (inProjectPage()) return Promise.resolve(false);
     if (!dispatchRef) {
         // Fallback: the browser's own dialog.
         return Promise.resolve(window.confirm(textOf(content)));
@@ -56,6 +87,7 @@ export const guiPrompt = ({
     cancelLabel,
     level = AlertLevels.WARN
 }) => {
+    if (inProjectPage()) return Promise.resolve(null);
     if (!dispatchRef) {
         // Fallback: the browser's own dialog. `prompt` already resolves null
         // on cancel, so the contract matches without extra work.
@@ -79,6 +111,7 @@ export const guiAlert = ({
     okLabel,
     level = AlertLevels.WARN
 }) => {
+    if (inProjectPage()) return Promise.resolve();
     if (!dispatchRef) {
         // Fallback: the browser's own dialog.
         window.alert(textOf(content));

@@ -218,9 +218,8 @@ const GUIComponent = props => {
                     stageSize={STAGE_SIZE_MODES.full}
                     vm={vm}
                 >
-                    {alertsVisible ? (
-                        <Alerts className={styles.alertsContainer} />
-                    ) : null}
+                    {/* HyperMimic: alert cards are editor-only; the project page has no stack
+                        mounted and must never draw one over the stage. */}
                 </StageWrapper>
                 {alwaysEnabledModals}
             </React.Fragment>

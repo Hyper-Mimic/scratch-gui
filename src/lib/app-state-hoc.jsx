@@ -4,7 +4,7 @@ import {Provider} from 'react-redux';
 import {createStore, combineReducers, compose} from 'redux';
 import ConnectedIntlProvider from './connected-intl-provider.jsx';
 import AddonHooks from '../addons/hooks';
-import {setAlertDialogDispatch} from './alert-dialogs';
+import {clearAlertDialogDispatch, setAlertDialogDispatch} from './alert-dialogs';
 
 import localesReducer, {initLocale, localesInitialState} from '../reducers/locales';
 
@@ -98,7 +98,9 @@ const AppStateHOC = function (WrappedComponent, localesOnly) {
             AddonHooks.appStateStore = this.store;
             // lib/alert-dialogs routes its confirm/prompt/alert cards through the
             // newest mounted store; last one wins, which matches the GUI on screen.
-            setAlertDialogDispatch(this.store.dispatch);
+            // A player/project store is marked so those helpers never dispatch a
+            // card that no mounted Alerts component could answer.
+            setAlertDialogDispatch(this.store.dispatch, {playerOnly: !!props.isPlayerOnly});
             // Tells `src/addons/api.js` that reading redux state is safe from here on; see the
             // comment on `AddonHooks.storeReady` in src/addons/hooks.js.
             if (AddonHooks._resolveStoreReady) {
@@ -110,10 +112,15 @@ const AppStateHOC = function (WrappedComponent, localesOnly) {
             if (localesOnly) return;
             if (prevProps.isPlayerOnly !== this.props.isPlayerOnly) {
                 this.store.dispatch(setPlayer(this.props.isPlayerOnly));
+                setAlertDialogDispatch(this.store.dispatch, {playerOnly: !!this.props.isPlayerOnly});
             }
             if (prevProps.isFullScreen !== this.props.isFullScreen) {
                 this.store.dispatch(setFullScreen(this.props.isFullScreen));
             }
+        }
+        componentWillUnmount () {
+            if (localesOnly) return;
+            clearAlertDialogDispatch(this.store.dispatch);
         }
         render () {
             const {
