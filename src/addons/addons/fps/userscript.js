@@ -1,53 +1,59 @@
 import addSmallStageClass from "../../libraries/common/cs/small-stage.js";
 
-export default async function ({ addon, console, msg }) {
-  const { vm } = addon.tab.traps;
-  const { runtime } = vm;
-  if (!vm.editingTarget) {
-    await new Promise((resolve) => runtime.once("PROJECT_LOADED", resolve));
-  }
-
-  let fpsCounterElement = document.createElement("span");
+export default async function ({ addon, msg }) {
+  const fpsCounterElement = document.createElement("span");
   fpsCounterElement.className = "fps-counter";
   addon.tab.displayNoneWhileDisabled(fpsCounterElement);
   addSmallStageClass();
 
+  let rafId = null;
   let lastRender;
   let lastFps;
-  let wasRunning = false;
+  let shownFps = null;
 
-  const { renderer } = runtime;
-  const _draw = renderer.draw;
-  renderer.draw = function () {
-    _draw.call(this);
-
-    const now = runtime.currentMSecs;
-    // If it's been more than 500ms since the last draw, we want to reset the variables.
+  // The VM frame loop stops when no scripts are running, so measure the
+  // editor's own rAF cadence instead. This works both while running and idle.
+  const tick = (now) => {
     if (typeof lastRender !== "number" || now - lastRender > 500) {
       lastRender = now;
       lastFps = null;
-      return;
+    } else if (now !== lastRender) {
+      const calculatedFps = 1000 / (now - lastRender);
+      if (typeof lastFps !== "number") lastFps = calculatedFps;
+      // Smooth the number so it does not jitter every frame.
+      const fps = Math.round(lastFps * 0.9 + calculatedFps * 0.1);
+      lastFps = fps;
+      if (fps !== shownFps) {
+        shownFps = fps;
+        fpsCounterElement.textContent = msg("fpsCounter", { fps });
+      }
     }
-    // If the current time has been rendered, return, Don't show infinity.
-    if (now === lastRender) return;
-    // Every time this function is ran, store the current time and remove times from half a second ago
-    let smoothing = 0.9;
-    let calculatedFps = 1000 / (now - lastRender);
-    if (typeof lastFps !== "number") lastFps = calculatedFps;
-    // Calculate a smoothed FPS so that numbers aren't changing too fast.
-    const fps = Math.round(lastFps * smoothing + calculatedFps * (1 - smoothing));
     lastRender = now;
-
-    // Show/Hide the element based on if there are any threads running
-    if (runtime.threads.length === 0) {
-      if (wasRunning) fpsCounterElement.classList.remove("show");
-      wasRunning = false;
-      return;
-    }
-    if (!wasRunning) fpsCounterElement.classList.add("show");
-    if (fps !== lastFps || !wasRunning) fpsCounterElement.innerText = msg("fpsCounter", { fps: (lastFps = fps) });
-    wasRunning = true;
+    fpsCounterElement.classList.add("show");
+    rafId = requestAnimationFrame(tick);
   };
+
+  const start = () => {
+    if (rafId !== null) return;
+    lastRender = undefined;
+    lastFps = undefined;
+    shownFps = null;
+    rafId = requestAnimationFrame(tick);
+  };
+
+  const stop = () => {
+    if (rafId === null) return;
+    cancelAnimationFrame(rafId);
+    rafId = null;
+    fpsCounterElement.classList.remove("show");
+    lastRender = undefined;
+    lastFps = undefined;
+    shownFps = null;
+  };
+
+  addon.self.addEventListener("disabled", stop);
+  addon.self.addEventListener("reenabled", start);
+  start();
 
   while (true) {
     await addon.tab.waitForElement('[class*="controls_controls-container"]', {

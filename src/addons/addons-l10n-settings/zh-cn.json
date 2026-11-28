@@ -528,7 +528,7 @@
     "hm-project-analysis/@settings-select-datadisplayway-onlydata": "仅显示“变量”",
     "hm-project-analysis/@settings-select-datadisplayway-separated": "“变量”与“列表”分开显示",
     "fps/@name": "FPS计数器",
-    "fps/@description": "在舞台上方添加FPS计数器。它将在运行时显示实时FPS。",
+    "fps/@description": "在舞台上方添加FPS计数器。运行时和空闲时都会显示编辑器的实时帧率。",
     "build-from-blocks/@name": "从现有积木构建",
     "build-from-blocks/@description": "在自制积木编辑器中添加“从现有积木构建”按钮，以便您可以快速填充当前角色（或所有角色）中现有自制积木的定义。",
     "readme/@name": "README",

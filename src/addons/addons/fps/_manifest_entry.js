@@ -4,7 +4,7 @@ const manifest = {
   "dynamicEnable": true,
   "dynamicDisable": true,
   "name": "FPS counter",
-  "description": "Adds an FPS counter above the stage. It will display real-time FPS during runtime.",
+  "description": "Adds an FPS counter above the stage. It displays the editor's real-time frame rate while running and while idle.",
   "tags": ["new"],
   "credits": [
     {
