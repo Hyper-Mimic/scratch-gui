@@ -56,11 +56,43 @@ export default async function ({ addon, console, msg }) {
     unhideStage();
     hideStageButton.remove();
   });
+  const STAGE_CONTROLS_SELECTOR =
+    "[class*='stage-header_stage-size-toggle-group_'] > [class*='toggle-buttons_row_']";
+
+  // 语言切换/作品页往返会让 React 重建 stage header，旧的按钮节点已经脱链；
+  // insertBefore 的参照节点必须重新从当前 DOM 取，否则抛 NotFoundError。
+  const refreshStageControls = stageControls => {
+    const controls =
+      (stageControls && stageControls.isConnected ? stageControls : null) ||
+      document.querySelector(STAGE_CONTROLS_SELECTOR);
+    if (!controls) return null;
+    bodyWrapper = document.querySelector("[class*='gui_body-wrapper_']");
+    const stageButtons = Array.from(controls.querySelectorAll("button:not(.sa-hide-stage-button)"));
+    smallStageButton = stageButtons[0] || null;
+    largeStageButton = stageButtons.length === 3 ? stageButtons[1] : null;
+    fullStageButton = stageButtons[stageButtons.length - 1] || null;
+    for (const button of [smallStageButton, largeStageButton, fullStageButton]) {
+      if (!button) continue;
+      button.removeEventListener("click", unhideStage);
+      button.addEventListener("click", unhideStage);
+    }
+    return controls;
+  };
+
+  // msg() 缓存被清空后重新取词，否则按钮 title/aria-label 会停在旧语言。
+  const updateHideStageLabel = () => {
+    const label = msg("hide-stage");
+    hideStageButton.title = label;
+    hideStageButton.setAttribute("aria-label", label);
+  };
+
   addon.self.addEventListener("reenabled", () => {
-    const stageControls = document.querySelector(
-      "[class*='stage-header_stage-size-toggle-group_'] > [class*='toggle-buttons_row_']"
-    );
-    if (stageControls) stageControls.insertBefore(hideStageButton, smallStageButton);
+    updateHideStageLabel();
+    const controls = refreshStageControls();
+    if (!controls) return;
+    controls.insertBefore(hideStageButton, smallStageButton || null);
+    if (stageHidden) hideStage();
+    else unhideStage();
   });
 
   while (true) {
@@ -76,37 +108,15 @@ export default async function ({ addon, console, msg }) {
       break
     }
 
-    const stageControls = await addon.tab.waitForElement(
-      "[class*='stage-header_stage-size-toggle-group_'] > [class*='toggle-buttons_row_']",
-      {
-        markAsSeen: true,
-        reduxCondition: (state) => !state.scratchGui.mode.isPlayerOnly,
-      }
-    );
-    bodyWrapper = document.querySelector("[class*='gui_body-wrapper_']");
+    const stageControls = await addon.tab.waitForElement(STAGE_CONTROLS_SELECTOR, {
+      markAsSeen: true,
+      reduxCondition: (state) => !state.scratchGui.mode.isPlayerOnly,
+    });
+    refreshStageControls(stageControls);
+    updateHideStageLabel();
+    document.addEventListener('urlchange', () => setTimeout(() => refreshStageControls(), 5)); // 改变舞台大小会改变url
 
-    const setButton = () => {
-      const stageButtons = Array.from(stageControls.querySelectorAll("button:not(.sa-hide-stage-button)"));
-      smallStageButton = stageButtons[0];
-      largeStageButton = stageButtons.length === 3 ? stageButtons[1] : null;
-      fullStageButton = stageButtons[stageButtons.length - 1];
-      if (smallStageButton) {
-        smallStageButton.removeEventListener("click", unhideStage);
-        smallStageButton.addEventListener("click", unhideStage);
-      }
-      if (largeStageButton) {
-        largeStageButton.removeEventListener("click", unhideStage);
-        largeStageButton.addEventListener("click", unhideStage);
-      }
-      if (fullStageButton) {
-        fullStageButton.removeEventListener("click", unhideStage);
-        fullStageButton.addEventListener("click", unhideStage);
-      }
-    }
-    setButton();
-    document.addEventListener('urlchange', () => setTimeout(setButton), 5); // 改变舞台大小会改变url
-
-    if (!addon.self.disabled) stageControls.insertBefore(hideStageButton, smallStageButton);
+    if (!addon.self.disabled) stageControls.insertBefore(hideStageButton, smallStageButton || null);
     if (stageHidden) hideStage();
     else unhideStage();
   }
