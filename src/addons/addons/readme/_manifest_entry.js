@@ -2,7 +2,7 @@
 const manifest = {
     "editorOnly": true,
     "name": "README",
-    "description": "Edit project documentation as a special workspace comment. Open it from the toolbox button in the top-right corner of the workspace; right-click empty workspace area to add a README.",
+    "description": "Edit project documentation as a special workspace comment. Open it from the toolbox button in the top-right corner of the workspace; right-click empty workspace area to add a README. Links can switch README pages or jump to bookmarks.",
     "credits": [
         {
             "name": "Clyain",

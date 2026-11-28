@@ -532,7 +532,7 @@
     "build-from-blocks/@name": "从现有积木构建",
     "build-from-blocks/@description": "在自制积木编辑器中添加“从现有积木构建”按钮，以便您可以快速填充当前角色（或所有角色）中现有自制积木的定义。",
     "readme/@name": "README",
-    "readme/@description": "把作品文档写成一条特殊的工作区注释。从工作区右上角的工具箱按钮打开；右键点击空白工作区即可添加 README。",
+    "readme/@description": "把作品文档写成一条特殊的工作区注释。从工作区右上角的工具箱按钮打开；右键点击空白工作区即可添加 README。链接可切换 README 页面或跳转到书签。",
     "hide-watermark/@name": "隐藏工作区水印",
     "hide-watermark/@description": "隐藏积木工作区左上角显示的小角色水印。"
 }

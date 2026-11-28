@@ -50,6 +50,18 @@ export default async ({ addon, msg, console }) => {
     }
   };
 
+  // README can request a jump with `hmReadmeAPI.jumpBookmark(name)` or an
+  // `hm-bookmark://name` link. Keep the lookup here so bookmark data stays private.
+  document.addEventListener("hm-bookmark-jump", (event) => {
+    if (addon.self.disabled) return;
+    const name = event.detail && event.detail.name;
+    if (!name) return;
+    const bookmarks = parseBookmarkComment();
+    const index = bookmarks.findIndex((bookmark) => bookmark.name === name || bookmark.id === name);
+    const bookmark = index >= 0 ? bookmarks[index] : (Number.isInteger(+name) ? bookmarks[+name] : null);
+    if (bookmark) restoreWorkspaceState(bookmark, (run) => run());
+  });
+
   // Save bookmark data to comment
   const saveBookmarkComment = (bookmarks) => {
     const text = `${BOOKMARK_COMMENT_HEADER}\n${JSON.stringify(bookmarks)}${BOOKMARK_MAGIC}`;

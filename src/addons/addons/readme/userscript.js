@@ -21,6 +21,17 @@ export default async ({addon, msg, console}) => {
     const MAX_TAB_TITLE = 39;
     const MODAL_TITLE = 'README';
 
+    // Small JS API for README content: `hmReadmeAPI.showPage('标题')` switches page,
+    // `hmReadmeAPI.jumpBookmark('名字')` jumps the workspace to a bookmark. Markdown
+    // links can use the equivalent `hm-readme://page/...` / `hm-bookmark://...` URLs.
+    let activeShowPage = null;
+    const jumpBookmark = (name) => {
+        document.dispatchEvent(new CustomEvent('hm-bookmark-jump', {detail: {name}}));
+    };
+    window.hmReadmeAPI = window.hmReadmeAPI || {};
+    window.hmReadmeAPI.showPage = page => activeShowPage && activeShowPage(page);
+    window.hmReadmeAPI.jumpBookmark = jumpBookmark;
+
     // Track the open modal so a locale switch (reenabled) / disable can force-close it,
     // and so a second open closes the previous one instead of stacking two on top of each
     // other (the old bug: a stacked modal's reference got overwritten, so it could no longer
@@ -151,6 +162,7 @@ export default async ({addon, msg, console}) => {
     }, {workspace: true});
 
     const closeReadme = () => {
+        activeShowPage = null;
         if (!currentRemove) return;
         const remove = currentRemove;
         currentRemove = null;
@@ -322,6 +334,38 @@ export default async ({addon, msg, console}) => {
             renderBody();
         };
 
+        // Resolve by comment id, title, tab label or 1-based page number.
+        activeShowPage = (page) => {
+            const needle = String(page == null ? '' : page);
+            const match = entries.find((entry, index) =>
+                entry.id === needle ||
+                entry.title === needle ||
+                tabLabel(entry, index) === needle ||
+                String(index + 1) === needle
+            );
+            if (match) showEntry(match.id);
+        };
+
+        // Markdown links are ordinary anchors inside the body; intercept our two
+        // custom protocols so README authors can jump without any inline JS.
+        const onBodyClick = (e) => {
+            const anchor = e.target && e.target.closest && e.target.closest('a');
+            if (!anchor || !bodyEl.contains(anchor)) return;
+            const href = anchor.getAttribute('href') || '';
+            let match = /^hm-readme:\/\/page\/(.+)$/i.exec(href);
+            if (match) {
+                e.preventDefault();
+                activeShowPage(decodeURIComponent(match[1]));
+                return;
+            }
+            match = /^hm-bookmark:\/\/(.+)$/i.exec(href);
+            if (match) {
+                e.preventDefault();
+                jumpBookmark(decodeURIComponent(match[1]));
+            }
+        };
+        bodyEl.addEventListener('click', onBodyClick);
+
         // Brings the modal in line with the workspace. Called once to build it, and again on every
         // event that could have changed it; everything it does is skipped when nothing changed.
         const refresh = () => {
@@ -394,6 +438,7 @@ export default async ({addon, msg, console}) => {
             }
             vm.runtime.off('targetsUpdate', onTargetsUpdate);
             document.removeEventListener('input', onCommentInput, true);
+            bodyEl.removeEventListener('click', onBodyClick);
             unwatchTabIndicator();
         };
     };
