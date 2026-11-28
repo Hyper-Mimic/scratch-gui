@@ -384,6 +384,13 @@ export default async function ({ addon, console }) {
     } else if (block.procCode_.length === 0) {
       block.procCode_ = ":"; // If the procCode is empty, we lose the text input
     }
+    // Blockly's own procedure helpers (addLabelExternal, addBooleanExternal,
+    // removeFieldCallback) all call WidgetDiv.hide(true) BEFORE updateDisplay_().
+    // updateDisplay_ runs removeAllInputs_(), which disposes every field on this
+    // block; if a field editor is still WidgetDiv.owner_, Blockly's later
+    // hide()/repositionForWindowResize() reads owner_.sourceBlock_.workspace /
+    // .rendered on the disposed field and throws.
+    Blockly.WidgetDiv.hide(true);
     block.updateDisplay_(); // Make procCode changes display, doesn't update color
     updateBlockColors(block); // Update color
   };
