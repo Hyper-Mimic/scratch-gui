@@ -4,6 +4,7 @@ const ADD_MONITOR_RECT = 'scratch-gui/monitors/ADD_MONITOR_RECT';
 const MOVE_MONITOR_RECT = 'scratch-gui/monitors/MOVE_MONITOR_RECT';
 const RESIZE_MONITOR_RECT = 'scratch-gui/monitors/RESIZE_MONITOR_RECT';
 const REMOVE_MONITOR_RECT = 'scratch-gui/monitors/REMOVE_MONITOR_RECT';
+const CLEAR_MONITOR_SAVED_POSITION = 'scratch-gui/monitors/CLEAR_MONITOR_SAVED_POSITION';
 const RESET_MONITOR_LAYOUT = 'scratch-gui/monitors/RESET_MONITOR_LAYOUT';
 
 const initialState = {
@@ -74,11 +75,22 @@ const _moveMonitorRect = function (state, action) {
                 lowerEnd: {x: action.newX + monitorWidth, y: action.newY + monitorHeight}
             }
         }),
-        // User generated position is saved
-        savedMonitorPositions: Object.assign({}, state.savedMonitorPositions, {
-            [action.monitorId]: {x: action.newX, y: action.newY}
-        })
+        // `savePosition: false` is used when a monitor is auto-placed again:
+        // the new coordinates are layout bookkeeping, not a user choice.
+        savedMonitorPositions: action.savePosition === false ? state.savedMonitorPositions :
+            Object.assign({}, state.savedMonitorPositions, {
+                [action.monitorId]: {x: action.newX, y: action.newY}
+            })
     };
+};
+
+const _clearMonitorSavedPosition = function (state, action) {
+    if (!Object.prototype.hasOwnProperty.call(state.savedMonitorPositions, action.monitorId)) {
+        return state;
+    }
+    const savedMonitorPositions = Object.assign({}, state.savedMonitorPositions);
+    delete savedMonitorPositions[action.monitorId];
+    return {monitors: state.monitors, savedMonitorPositions};
 };
 
 const _resizeMonitorRect = function (state, action) {
@@ -134,6 +146,8 @@ const reducer = function (state, action) {
         return _addMonitorRect(state, action);
     case MOVE_MONITOR_RECT:
         return _moveMonitorRect(state, action);
+    case CLEAR_MONITOR_SAVED_POSITION:
+        return _clearMonitorSavedPosition(state, action);
     case RESIZE_MONITOR_RECT:
         return _resizeMonitorRect(state, action);
     case REMOVE_MONITOR_RECT:
@@ -271,14 +285,29 @@ const addMonitorRect = function (monitorId, upperStart, lowerEnd, savePosition) 
  * @param {!string} monitorId Id for monitor to move
  * @param {!number} newX X of top point that defines the monitor location
  * @param {!number} newY Y of top point that defines the monitor location
+ * @param {boolean} [savePosition=true] false for auto-placement, which must not
+ *     turn the computed coordinates into a user-saved position
  * @returns {object} action to move an existing monitor to the location
  */
-const moveMonitorRect = function (monitorId, newX, newY) {
+const moveMonitorRect = function (monitorId, newX, newY, savePosition) {
     return {
         type: MOVE_MONITOR_RECT,
         monitorId: monitorId,
         newX: newX,
-        newY: newY
+        newY: newY,
+        savePosition: savePosition
+    };
+};
+
+/**
+ * Forget a user-chosen position so this monitor is auto-placed again.
+ * @param {!string} monitorId Id to forget
+ * @returns {object} action to clear the saved position
+ */
+const clearMonitorSavedPosition = function (monitorId) {
+    return {
+        type: CLEAR_MONITOR_SAVED_POSITION,
+        monitorId: monitorId
     };
 };
 
@@ -319,6 +348,7 @@ export {
     initialState as monitorLayoutInitialState,
     addMonitorRect,
     getInitialPosition,
+    clearMonitorSavedPosition,
     moveMonitorRect,
     resizeMonitorRect,
     removeMonitorRect,

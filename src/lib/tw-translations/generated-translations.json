@@ -4706,6 +4706,9 @@
         "tw.viewOnScratch": "Xem dự án trên Scratch"
     },
     "zh-cn": {
+        "hm.monitor.contextMenu.bringToFront": "置于顶层",
+        "hm.monitor.contextMenu.resetStyle": "恢复到监视器的默认样式",
+        "hm.monitor.contextMenu.sendToBack": "置于底层",
         "hm.settingsModal.addFrameContextMenu": "在右键菜单中添加「添加代码框」选项",
         "hm.settingsModal.addFrameContextMenuHelp": "通过右键菜单添加一个代码框，代码框是一个可以容纳很多积木、可折叠、可删除的容器。兼容MistWarp（颜色不兼容）与 Gandi 等。",
         "hm.settingsModal.addReadmeContextMenu": "在右键菜单中添加「添加 README」选项",
@@ -5109,6 +5112,9 @@
         "hm.commentMarkdownEditor.dragHint": "按住拖曳到工作區，即可加入這組積木；右鍵可刪除",
         "hm.commentMarkdownEditor.edit": "編輯",
         "hm.commentMarkdownEditor.preview": "預覽",
+        "hm.monitor.contextMenu.bringToFront": "置於頂層",
+        "hm.monitor.contextMenu.resetStyle": "恢復到監視器的預設樣式",
+        "hm.monitor.contextMenu.sendToBack": "置於底層",
         "hm.settingsModal.fastProjectLoading": "最佳化作品載入速度",
         "hm.settingsModal.fastProjectLoadingHelp": "用瀏覽器原生介面解壓、解析 project.json，並重複使用只編譯一次的校驗規則，讓大型作品開啟得更快。若某個作品無法開啟，可關閉此開關，改用原本相容性較好的解析器。下次開啟作品時生效。",
         "hm.workspaceToolbox.toggle": "工具",

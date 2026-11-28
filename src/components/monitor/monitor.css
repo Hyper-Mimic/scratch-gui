@@ -19,9 +19,20 @@
     cursor: pointer;
 }
 
-.dragging {
-    z-index: $z-index-monitor-dragging;
+/* CSS Modules hashes bare class selectors, so these must be :global -- the
+   classes are added by plain classList.add() from containers/monitor.jsx
+   (and "dragging" by react-draggable on the list-monitor resize handle). */
+:global(.dragging),
+:global(.hm-monitor-dragging) {
+    /* Inline z-index from the front/back menu would otherwise win over this
+       class; !important keeps the monitor being dragged on top. */
+    z-index: $z-index-monitor-dragging !important;
     box-shadow: 3px 3px 5px #888888;
+}
+
+:global(.hm-monitor-dragging) {
+    cursor: grabbing;
+    user-select: none;
 }
 
 .default-monitor {

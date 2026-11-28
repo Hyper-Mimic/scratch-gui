@@ -1,7 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
-import Draggable from 'react-draggable';
 import {FormattedMessage} from 'react-intl';
 import {BorderedMenuItem, ContextMenu, MenuItem, ContextMenuTrigger} from '../context-menu/context-menu.jsx';
 import Box from '../box/box.jsx';
@@ -40,26 +39,18 @@ const getCategoryColor = (theme, category) => {
 };
 
 const MonitorComponent = props => (
-    <ContextMenuTrigger
-        // TW: if export is defined, we always show it, even outside of the editor
-        disable={!props.draggable && !props.onExport}
-        holdToDisplay={props.mode === 'slider' ? -1 : 1000}
-        id={`monitor-${props.id}`}
-    >
-        <Draggable
-            bounds=".monitor-overlay" // Class for monitor container
-            cancel=".no-drag" // Class used for slider input to prevent drag
-            defaultClassNameDragging={styles.dragging}
-            disabled={!props.draggable}
-            onStop={props.onDragEnd}
-
-            // https://github.com/TurboWarp/scratch-gui/issues/950
-            enableUserSelectHack={false}
+    <React.Fragment>
+        <ContextMenuTrigger
+            // TW: if export is defined, we always show it, even outside of the editor
+            disable={!props.draggable && !props.onExport}
+            holdToDisplay={props.mode === 'slider' ? -1 : 1000}
+            id={`monitor-${props.id}`}
         >
             <Box
                 className={styles.monitorContainer}
                 componentRef={props.componentRef}
                 onDoubleClick={props.mode === 'list' || !props.draggable ? null : props.onNextMode}
+                onPointerDown={props.draggable ? props.onDragStart : null}
                 data-id={props.id}
                 data-opcode={props.opcode}
             >
@@ -68,7 +59,11 @@ const MonitorComponent = props => (
                     ...props
                 })}
             </Box>
-        </Draggable>
+        </ContextMenuTrigger>
+        {/* The menu is portalled to body. Keeping it out of the trigger's
+            children avoids a "Invalid prop children ... expected a ReactNode"
+            warning: react-contextmenu validates children as PropTypes.node,
+            which does not accept a portal object. */}
         {ReactDOM.createPortal((
             // Use a portal to render the context menu outside the flow to avoid
             // positioning conflicts between the monitors `transform: scale` and
@@ -123,6 +118,30 @@ const MonitorComponent = props => (
                             id="gui.monitor.contextMenu.export"
                         />
                     </MenuItem>}
+                {props.draggable && props.onRestoreDefault &&
+                    <MenuItem onClick={props.onRestoreDefault}>
+                        <FormattedMessage
+                            defaultMessage="Restore monitor to default style"
+                            description="Menu item that resets a monitor to its default position and size"
+                            id="hm.monitor.contextMenu.resetStyle"
+                        />
+                    </MenuItem>}
+                {props.draggable && props.onBringToFront &&
+                    <MenuItem onClick={props.onBringToFront}>
+                        <FormattedMessage
+                            defaultMessage="Bring to front"
+                            description="Menu item that puts a monitor above all other monitors"
+                            id="hm.monitor.contextMenu.bringToFront"
+                        />
+                    </MenuItem>}
+                {props.draggable && props.onSendToBack &&
+                    <MenuItem onClick={props.onSendToBack}>
+                        <FormattedMessage
+                            defaultMessage="Send to back"
+                            description="Menu item that puts a monitor below all other monitors"
+                            id="hm.monitor.contextMenu.sendToBack"
+                        />
+                    </MenuItem>}
                 {props.draggable && props.onHide &&
                     <BorderedMenuItem onClick={props.onHide}>
                         <FormattedMessage
@@ -133,8 +152,7 @@ const MonitorComponent = props => (
                     </BorderedMenuItem>}
             </ContextMenu>
         ), document.body)}
-    </ContextMenuTrigger>
-
+    </React.Fragment>
 );
 
 const monitorModes = Object.keys(modes);
@@ -147,11 +165,14 @@ MonitorComponent.propTypes = {
     label: PropTypes.string.isRequired,
     mode: PropTypes.oneOf(monitorModes),
     opcode: PropTypes.string.isRequired,
-    onDragEnd: PropTypes.func.isRequired,
+    onBringToFront: PropTypes.func,
+    onDragStart: PropTypes.func,
     onExport: PropTypes.func,
     onImport: PropTypes.func,
     onHide: PropTypes.func,
     onNextMode: PropTypes.func.isRequired,
+    onRestoreDefault: PropTypes.func,
+    onSendToBack: PropTypes.func,
     onSetModeToDefault: PropTypes.func,
     onSetModeToLarge: PropTypes.func,
     onSetModeToSlider: PropTypes.func,

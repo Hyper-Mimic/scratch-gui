@@ -5,6 +5,7 @@ import VM from 'scratch-vm';
 import {connect} from 'react-redux';
 import {getEventXY} from '../lib/touch-utils';
 import {getVariableValue, setVariableValue} from '../lib/variable-utils';
+import {measureMonitorScale} from '../lib/monitor-scale.js';
 import ListMonitorComponent from '../components/monitor/list-monitor.jsx';
 import {safeStringify} from '../lib/tw-safe-stringify.js';
 
@@ -29,6 +30,17 @@ class ListMonitor extends React.Component {
             width: props.width || 100,
             height: props.height || 200
         };
+    }
+    componentDidUpdate (prevProps) {
+        // The VM monitor record is the source of truth for size. It changes to
+        // 0x0 when "restore default style" is chosen; state was only seeded in
+        // the constructor, so without this the list kept its resized box.
+        const width = this.props.width || 100;
+        const height = this.props.height || 200;
+        if ((prevProps.width !== this.props.width || prevProps.height !== this.props.height) &&
+            (width !== this.state.width || height !== this.state.height)) {
+            this.setState({width, height});
+        }
     }
 
     handleActivate (index) {
@@ -145,11 +157,16 @@ class ListMonitor extends React.Component {
         this.initialPosition = getEventXY(e);
         this.initialWidth = this.state.width;
         this.initialHeight = this.state.height;
+        // The pointer delta is in screen pixels but width/height are in stage
+        // layout pixels. Probe the ratio once (includes CSS zoom and the stage
+        // size selector's transform: scale) instead of adding raw pixels.
+        const target = e.currentTarget && e.currentTarget.parentElement && e.currentTarget.parentElement.parentElement;
+        const scale = measureMonitorScale(target, 'size');
 
         const onMouseMove = ev => {
             const newPosition = getEventXY(ev);
-            const dx = newPosition.x - this.initialPosition.x;
-            const dy = newPosition.y - this.initialPosition.y;
+            const dx = (newPosition.x - this.initialPosition.x) / scale.x;
+            const dy = (newPosition.y - this.initialPosition.y) / scale.y;
             this.setState({
                 width: Math.max(Math.min(this.initialWidth + dx, this.props.customStageSize.width), 100),
                 height: Math.max(Math.min(this.initialHeight + dy, this.props.customStageSize.height), 60)
@@ -211,7 +228,11 @@ ListMonitor.propTypes = {
     targetId: PropTypes.string,
     value: PropTypes.oneOfType([
         PropTypes.number,
-        PropTypes.string
+        PropTypes.string,
+        PropTypes.arrayOf(PropTypes.oneOfType([
+            PropTypes.number,
+            PropTypes.string
+        ]))
     ]),
     vm: PropTypes.instanceOf(VM),
     width: PropTypes.number,
