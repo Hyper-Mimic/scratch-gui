@@ -1,3 +1,9 @@
+/* editor-compact sets scrollbar-width: thin globally, which makes browsers
+   ignore ::-webkit-scrollbar-* rules; reset this scroller to auto so the thumb
+   color below actually paints. */
+.sa-editor [class*="monitor_list-body_"] > div {
+  scrollbar-width: auto;
+}
 .sa-editor [class*="monitor_list-body_"] > div::-webkit-scrollbar-thumb {
   background-color: var(--customEditorTheme-page-compactScrollbar) !important;
 }

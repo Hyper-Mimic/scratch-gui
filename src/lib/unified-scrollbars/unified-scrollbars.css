@@ -324,3 +324,68 @@
     width: 0 !important;
     height: 0 !important;
 }
+
+/*
+  List-monitor scroller: the global thumb ink (--ui-black-transparent) is only ~15%
+  opaque, so Chrome's standard scrollbar paints it almost invisible at rest and it
+  only appears under the pointer. The list body is a FIXED light surface -- it uses
+  the -default palette (--ui-primary-default / --text-primary-default), which does not
+  flip with the GUI theme. So the thumb must use the -default ink too: a theme-aware
+  --text-primary would turn #eeeeee in dark theme and vanish on that light surface.
+  Same reason the comment textarea / md-preview rules above use the -default pair.
+  Keep !important and place after the global rule: same specificity, later wins.
+*/
+[class*="hm-unified-scrollbars"] [class*="monitor_list-body_"] > div {
+    scrollbar-width: thin !important;
+    scrollbar-color: var(--text-primary-default) transparent !important;
+}
+
+[class*="hm-unified-scrollbars"] [class*="monitor_list-body_"] > div::-webkit-scrollbar {
+    width: 10px !important;
+    height: 10px !important;
+}
+
+[class*="hm-unified-scrollbars"] [class*="monitor_list-body_"] > div::-webkit-scrollbar-track {
+    background: transparent !important;
+}
+
+[class*="hm-unified-scrollbars"] [class*="monitor_list-body_"] > div::-webkit-scrollbar-thumb {
+    background: var(--text-primary-default) !important;
+    border-radius: 5px !important;
+}
+
+/*
+  Long-text-editor panel (long-text-editor addon): its WidgetDiv is appended to <body>
+  and all of its classes contain "blockly", so the global rule's cheap
+  :not([class*="blockly"]) guard skips it and the textarea keeps the OS bar.
+  The panel is ALWAYS dark (--hm-panel-bg in the addon's userstyle), independent
+  of the GUI theme, so only the -default (light palette) white tokens are safe:
+  --ui-white / --text-primary flip to dark in the dark theme and would vanish.
+*/
+[class*="hm-unified-scrollbars"] [class*="blocklyFieldPanel"] [class*="blocklyHtmlTextarea"] {
+    scrollbar-width: thin !important;
+    scrollbar-color: var(--ui-white-transparent-default) transparent !important;
+}
+
+[class*="hm-unified-scrollbars"] [class*="blocklyFieldPanel"] [class*="blocklyHtmlTextarea"]:hover {
+    scrollbar-color: var(--ui-white-default) transparent !important;
+}
+
+[class*="hm-unified-scrollbars"] [class*="blocklyFieldPanel"] [class*="blocklyHtmlTextarea"]::-webkit-scrollbar {
+    width: 10px !important;
+    height: 10px !important;
+    display: block !important;
+}
+
+[class*="hm-unified-scrollbars"] [class*="blocklyFieldPanel"] [class*="blocklyHtmlTextarea"]::-webkit-scrollbar-track {
+    background: transparent !important;
+}
+
+[class*="hm-unified-scrollbars"] [class*="blocklyFieldPanel"] [class*="blocklyHtmlTextarea"]::-webkit-scrollbar-thumb {
+    background: var(--ui-white-transparent-default) !important;
+    border-radius: 5px !important;
+}
+
+[class*="hm-unified-scrollbars"] [class*="blocklyFieldPanel"] [class*="blocklyHtmlTextarea"]::-webkit-scrollbar-thumb:hover {
+    background: var(--ui-white-default) !important;
+}

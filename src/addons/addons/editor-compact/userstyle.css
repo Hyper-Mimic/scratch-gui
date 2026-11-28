@@ -292,6 +292,13 @@ button[class*="action-menu_more-button"] {
   height: 2rem;
 }
 
+/* The global ".sa-body-editor * { scrollbar-width: thin }" makes the browser
+   ignore every ::-webkit-scrollbar-* rule, so the list monitor's custom thumb
+   never paints and the scrollbar looks absent. Reset only this scroller to auto
+   (scrollbar-width is not inherited) so the webkit rules below take effect. */
+.sa-body-editor [class*="monitor_list-body_"] > div {
+  scrollbar-width: auto;
+}
 .sa-body-editor [class*="monitor_list-body_"] > div::-webkit-scrollbar-thumb {
   background-color: #bec7d4;
 }
