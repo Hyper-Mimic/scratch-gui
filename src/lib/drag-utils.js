@@ -48,10 +48,9 @@ const groupBoxesIntoRows = (boxes, isRtl) => {
  * list keep exactly the behaviour they had before the widened asset list existed.
  * @param {{x: number, y: number}} position The xy coordinates to hit test.
  * @param {Array.<DOMRect>} boxes rects in visual order.
- * @param {boolean} isRtl are the boxes in RTL order.
  * @return {?number} visual index of the hit box, or null if there is none.
  */
-const indexForPositionOnColumn = ({x, y}, boxes, isRtl) => {
+const indexForPositionOnColumn = ({x, y}, boxes) => {
     if (boxes.length === 0) return null;
     let index = null;
     const leftEdge = Math.min.apply(null, boxes.map(b => b.left));
@@ -60,14 +59,13 @@ const indexForPositionOnColumn = ({x, y}, boxes, isRtl) => {
     const bottomEdge = Math.max.apply(null, boxes.map(b => b.bottom));
     for (let n = 0; n < boxes.length; n++) {
         const box = boxes[n];
-        let minX = box.left === leftEdge ? -Infinity : box.left;
-        let maxX = box.right === rightEdge ? Infinity : box.right;
+        // Only extend vertically. A widened single-column selector leaves a lot of
+        // blank space to the right of its narrow items; treating that space as a
+        // hit made horizontal pointer movement reorder the list.
+        const minX = box.left === leftEdge ? leftEdge : box.left;
+        const maxX = box.right === rightEdge ? rightEdge : box.right;
         const minY = box.top === topEdge ? -Infinity : box.top;
         const maxY = box.bottom === bottomEdge ? Infinity : box.bottom;
-        if (n === boxes.length - 1) {
-            if (isRtl) minX = -Infinity;
-            else maxX = Infinity;
-        }
         if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
             index = n;
             break;
@@ -238,7 +236,7 @@ const indexForPositionOnList = (position, boxes, isRtl, ghostRect) => {
         // so the outer edges of the list still have a usable insertion target.
         return indexForPositionOnGrid(position, rows, isRtl);
     }
-    return indexForPositionOnColumn(position, rows.map(row => row[0]), isRtl);
+    return indexForPositionOnColumn(position, rows.map(row => row[0]));
 };
 
 export {

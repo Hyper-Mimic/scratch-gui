@@ -171,6 +171,42 @@ class Stage extends React.Component {
     updateRect () {
         this.rect = this.canvas.getBoundingClientRect();
     }
+    /**
+     * Mouse positions from DOM events are screen pixels relative to the stage.
+     * scratch-render's picking/extraction APIs work in the canvas' client
+     * coordinates, which stop being the same once the stage column zoom scales
+     * the canvas. Go through clientWidth/clientHeight so picking stays under the
+     * cursor at any zoom.
+     */
+    getRendererPosition (x, y) {
+        const width = this.canvas.clientWidth || this.rect.width || 1;
+        const height = this.canvas.clientHeight || this.rect.height || 1;
+        return [
+            x * (width / (this.rect.width || 1)),
+            y * (height / (this.rect.height || 1))
+        ];
+    }
+    getRendererXY (clientX, clientY) {
+        return this.getRendererPosition(clientX - this.rect.left, clientY - this.rect.top);
+    }
+    /**
+     * CSS zoom on the stage wrapper also scales the drag canvas, which lives
+     * inside that wrapper. Styles written to it must be in its own layout
+     * pixels, so screen-pixel positions have to be divided by the zoom.
+     */
+    getStageZoom () {
+        // The stage-column resize module publishes the zoom it applies as an
+        // inherited custom property; computed `zoom` itself may be inherited
+        // too, so multiplying it on every ancestor would over-count.
+        const published = parseFloat(window.getComputedStyle(this.canvas).getPropertyValue('--hm-zoom'));
+        if (published > 0) return published;
+        let zoom = 1;
+        for (let el = this.canvas; el && el !== document.body; el = el.parentElement) {
+            const value = parseFloat(window.getComputedStyle(el).zoom);
+            if (value > 0 && value !== 1) zoom *= value;
+        }
+        return zoom || 1;
+    }
     getScratchCoords (x, y) {
         const nativeSize = this.renderer.getNativeSize();
         return [
@@ -192,8 +228,7 @@ class Stage extends React.Component {
         }
         const {x, y} = getEventXY(e);
         // Set editing target from cursor position, if clicking on a sprite.
-        const mousePosition = [x - this.rect.left, y - this.rect.top];
-        const drawableId = this.renderer.pick(mousePosition[0], mousePosition[1]);
+        const drawableId = this.renderer.pick(...this.getRendererXY(x, y));
         if (drawableId === -1) return;
         const targetId = this.props.vm.getTargetIdForDrawableId(drawableId);
         if (targetId === null) return;
@@ -202,11 +237,12 @@ class Stage extends React.Component {
     onMouseMove (e) {
         const {x, y} = getEventXY(e);
         const mousePosition = [x - this.rect.left, y - this.rect.top];
+        const rendererPosition = this.getRendererXY(x, y);
 
         if (this.props.isColorPicking) {
             // Set the pickX/Y for the color picker loop to pick up
-            this.pickX = mousePosition[0];
-            this.pickY = mousePosition[1];
+            this.pickX = rendererPosition[0];
+            this.pickY = rendererPosition[1];
         }
 
         if (this.state.mouseDown && !this.state.isDragging) {
@@ -234,16 +270,17 @@ class Stage extends React.Component {
             }
         }
         const coordinates = {
-            x: mousePosition[0],
-            y: mousePosition[1],
-            canvasWidth: this.rect.width,
-            canvasHeight: this.rect.height
+            x: rendererPosition[0],
+            y: rendererPosition[1],
+            canvasWidth: this.canvas.clientWidth || this.rect.width,
+            canvasHeight: this.canvas.clientHeight || this.rect.height
         };
         this.props.vm.postIOData('mouse', coordinates);
     }
     onMouseUp (e) {
         const {x, y} = getEventXY(e);
         const mousePosition = [x - this.rect.left, y - this.rect.top];
+        const rendererPosition = this.getRendererXY(x, y);
         this.cancelMouseDownTimeout();
         this.setState({
             mouseDown: false,
@@ -252,10 +289,10 @@ class Stage extends React.Component {
         const data = {
             isDown: false,
             button: e.button,
-            x: x - this.rect.left,
-            y: y - this.rect.top,
-            canvasWidth: this.rect.width,
-            canvasHeight: this.rect.height,
+            x: rendererPosition[0],
+            y: rendererPosition[1],
+            canvasWidth: this.canvas.clientWidth || this.rect.width,
+            canvasHeight: this.canvas.clientHeight || this.rect.height,
             wasDragged: this.state.isDragging
         };
         if (this.state.isDragging) {
@@ -283,10 +320,11 @@ class Stage extends React.Component {
         this.updateRect();
         const {x, y} = getEventXY(e);
         const mousePosition = [x - this.rect.left, y - this.rect.top];
+        const rendererPosition = this.getRendererXY(x, y);
         if (this.props.isColorPicking) {
             // Set the pickX/Y for the color picker loop to pick up
-            this.pickX = mousePosition[0];
-            this.pickY = mousePosition[1];
+            this.pickX = rendererPosition[0];
+            this.pickY = rendererPosition[1];
             // Immediately update the color picker info
             this.setState({colorInfo: this.getColorInfo(this.pickX, this.pickY)});
         } else {
@@ -304,10 +342,10 @@ class Stage extends React.Component {
             const data = {
                 isDown: true,
                 button: e.button,
-                x: mousePosition[0],
-                y: mousePosition[1],
-                canvasWidth: this.rect.width,
-                canvasHeight: this.rect.height
+                x: rendererPosition[0],
+                y: rendererPosition[1],
+                canvasWidth: this.canvas.clientWidth || this.rect.width,
+                canvasHeight: this.canvas.clientHeight || this.rect.height
             };
             this.props.vm.postIOData('mouse', data);
             if (isTouchEvent && e.preventDefault) {
@@ -352,17 +390,20 @@ class Stage extends React.Component {
             width: boundsWidth,
             height: boundsHeight
         } = drawableData;
+        const zoom = this.dragZoom || 1;
         this.dragCanvas.width = imageData.width;
         this.dragCanvas.height = imageData.height;
         // On high-DPI devices, the canvas size in layout-pixels is not equal to the size of the extracted data.
-        this.dragCanvas.style.width = `${boundsWidth}px`;
-        this.dragCanvas.style.height = `${boundsHeight}px`;
+        // extractDrawableScreenSpace returns screen pixels, but the canvas lives inside the zoomed stage
+        // wrapper, so every length written to it has to be divided by that zoom.
+        this.dragCanvas.style.width = `${boundsWidth / zoom}px`;
+        this.dragCanvas.style.height = `${boundsHeight / zoom}px`;
 
         this.dragCanvas.getContext('2d').putImageData(imageData, 0, 0);
         // Position so that pick location is at (0, 0) so that  positionDragCanvas()
         // can use translation to move to mouse position smoothly.
-        this.dragCanvas.style.left = `${boundsX - x}px`;
-        this.dragCanvas.style.top = `${boundsY - y}px`;
+        this.dragCanvas.style.left = `${(boundsX - x) / zoom}px`;
+        this.dragCanvas.style.top = `${(boundsY - y) / zoom}px`;
         this.dragCanvas.style.display = 'block';
     }
     clearDragCanvas () {
@@ -371,12 +412,14 @@ class Stage extends React.Component {
     }
     positionDragCanvas (mouseX, mouseY) {
         // mouseX/Y are relative to stage top/left, and dragCanvas is already
-        // positioned so that the pick location is at (0,0).
-        this.dragCanvas.style.transform = `translate(${mouseX}px, ${mouseY}px)`;
+        // positioned so that the pick location is at (0,0). The zoom is cached
+        // at drag start so a mousemove does not walk the DOM for styles.
+        const zoom = this.dragZoom || 1;
+        this.dragCanvas.style.transform = `translate(${mouseX / zoom}px, ${mouseY / zoom}px)`;
     }
     onStartDrag (x, y) {
         if (this.state.dragId) return;
-        const drawableId = this.renderer.pick(x, y);
+        const drawableId = this.renderer.pick(...this.getRendererPosition(x, y));
         if (drawableId === -1) return;
         const targetId = this.props.vm.getTargetIdForDrawableId(drawableId);
         if (targetId === null) return;
@@ -400,6 +443,7 @@ class Stage extends React.Component {
             dragOffset: [offsetX, offsetY]
         });
         if (this.props.useEditorDragStyle) {
+            this.dragZoom = this.getStageZoom();
             // Extract the drawable art
             const drawableData = this.renderer.extractDrawableScreenSpace(drawableId);
             this.drawDragCanvas(drawableData, x, y);

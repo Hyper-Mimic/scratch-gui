@@ -764,6 +764,9 @@ const scheduleDragResync = () => {
     }
     scheduleWorkspaceResize();
     scheduleBackgroundLayout();
+    // Sortable lists snapshot their item rects when a drag starts; mid-drag
+    // resizing changes the number of items per row, so force a fresh snapshot.
+    document.dispatchEvent(new CustomEvent('hm-layout-resized'));
 };
 
 const clearLayout = () => {
@@ -780,6 +783,7 @@ const clearLayout = () => {
     syncHeaderWidth();
     scheduleWorkspaceResize();
     scheduleBackgroundLayout();
+    document.dispatchEvent(new CustomEvent('hm-layout-resized'));
 };
 
 const applyWidth = requested => {

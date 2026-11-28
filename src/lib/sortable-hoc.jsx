@@ -54,13 +54,33 @@ const SortableHOC = function (WrappedComponent) {
             bindAll(this, [
                 'setRef',
                 'handleAddSortable',
-                'handleRemoveSortable'
+                'handleRemoveSortable',
+                'refreshBoxes'
             ]);
 
             this.sortableRefs = [];
             this.boxes = [];
             this.ref = null;
             this.containerBox = null;
+        }
+
+        componentDidMount () {
+            document.addEventListener('hm-layout-resized', this.refreshBoxes);
+        }
+
+        componentWillUnmount () {
+            document.removeEventListener('hm-layout-resized', this.refreshBoxes);
+        }
+
+        // The stage/target column can be resized mid-drag. The hit test uses a
+        // snapshot taken at drag start, which no longer matches the DOM when the
+        // column width (and therefore the number of items per row) changes.
+        refreshBoxes () {
+            if (!this.props.dragInfo.dragging || !this.ref) return;
+            this.boxes = this.sortableRefs
+                .map(el => el && el.getBoundingClientRect())
+                .filter(Boolean);
+            this.containerBox = this.ref.getBoundingClientRect();
         }
 
         componentWillReceiveProps (newProps) {
