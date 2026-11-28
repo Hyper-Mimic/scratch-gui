@@ -29,6 +29,7 @@ import {initContextMenuTitlebar} from './context-menu-titlebar/index.js';
 import {initCommentMarkdownEditor} from './comment-markdown-editor/index.js';
 import {initWorkspaceToolbox} from './workspace-toolbox/index.js';
 import {initZoomToolboxStyle} from './workspace-toolbox/zoom-controls.js';
+import {initWorkspaceMinimap} from './workspace-minimap/index.js';
 import {initWindowModal} from './window-modal/index.js';
 import {initUnifiedScrollbars} from './unified-scrollbars/index.js';
 import {initViewportCulling} from './viewport-culling/index.js';
@@ -80,6 +81,10 @@ const initHyperMimic = () => {
     // HyperMimic-only editor setting: the zoom controls are drawn like the toolbox's buttons
     // (hides Blockly's round SVG artwork and overlays HTML buttons in the same corner).
     initZoomToolboxStyle();
+
+    // HyperMimic-only editor setting: draws a minimap over the workspace showing
+    // every stack and the current viewport; clicking it scrolls the workspace.
+    initWorkspaceMinimap();
 
     // HyperMimic-only editor setting: turns modals into movable, resizable windows.
     initWindowModal();

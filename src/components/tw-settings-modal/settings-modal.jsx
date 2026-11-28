@@ -42,6 +42,7 @@ import {
     SETTING_README_HTML_SUPPORT,
     SETTING_LOADING_ANIMATION,
     SETTING_WORKSPACE_TOOLBOX,
+    SETTING_WORKSPACE_MINIMAP,
     SETTING_WINDOW_MODAL,
     SETTING_UNIFY_SCROLLBARS,
     SETTING_VIEWPORT_CULLING,
@@ -350,6 +351,16 @@ const messages = defineMessages({
         defaultMessage: 'Adds a toolbox button in the top-right corner of the block workspace that expands into a set of tool buttons.',
         description: 'Workspace toolbox setting help',
         id: 'hm.settingsModal.workspaceToolboxHelp'
+    },
+    workspaceMinimap: {
+        defaultMessage: 'Workspace minimap',
+        description: 'Workspace minimap setting',
+        id: 'hm.settingsModal.workspaceMinimap'
+    },
+    workspaceMinimapHelp: {
+        defaultMessage: 'Draws a small overview of all blocks in the corner of the workspace with a frame for the current view. Click it to scroll to a different area.',
+        description: 'Workspace minimap setting help',
+        id: 'hm.settingsModal.workspaceMinimapHelp'
     },
     windowModal: {
         defaultMessage: 'Convert modals to windows',
@@ -1892,6 +1903,12 @@ class SettingsModalComponent extends React.Component {
                                             ref={this.setWorkspaceToolboxOrderHost}
                                         />
                                     }
+                                />
+                                <BooleanSetting
+                                    value={settings.workspaceMinimap}
+                                    onChange={this.handleToggleSetting(SETTING_WORKSPACE_MINIMAP)}
+                                    label={<FormattedMessage {...messages.workspaceMinimap} />}
+                                    help={<FormattedMessage {...messages.workspaceMinimapHelp} />}
                                 />
                                 <BooleanSetting
                                     value={settings.viewportCulling}

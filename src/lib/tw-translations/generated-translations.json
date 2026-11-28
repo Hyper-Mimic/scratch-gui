@@ -4767,6 +4767,8 @@
         "hm.settingsModal.backpackResizeHelp": "开启后可以拖动书包上边缘的分隔线，把书包加高（高度从上方选项卡让出来）；双击分隔线可恢复原高。",
         "hm.settingsModal.workspaceToolbox": "工作区工具箱",
         "hm.settingsModal.workspaceToolboxHelp": "在积木工作区右上角添加一个工具箱按钮，点击后展开为一组工具按钮。",
+        "hm.settingsModal.workspaceMinimap": "工作区小地图",
+        "hm.settingsModal.workspaceMinimapHelp": "在工作区角落绘制所有积木的缩略图和当前视野框。点击小地图即可滚动到对应位置。",
         "hm.settingsModal.windowModal": "将弹窗转为窗口",
         "hm.settingsModal.windowModalHelp": "让所有弹窗都可以通过标题栏拖动，并能从边缘和角落调整大小，就像桌面窗口一样。",
         "hm.settingsModal.viewportCulling": "卸载离屏积木",
