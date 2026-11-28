@@ -442,5 +442,12 @@
     "readme/menuLabel": "添加 README",
     "readme/toolboxLabel": "README",
     "readme/defaultTitle": "标题",
-    "readme/emptyState": "还没有 README。右键点击空白工作区，选择「添加 README」即可创建。"
+    "readme/emptyState": "还没有 README。右键点击空白工作区，选择「添加 README」即可创建。",
+    "long-text-editor/title": "编辑文本",
+    "long-text-editor/hint": "Shift+Enter 换行 · Enter 完成 · Esc 取消",
+    "long-text-editor/maximize": "最大化",
+    "long-text-editor/find": "查找…",
+    "long-text-editor/find-close": "关闭查找",
+    "long-text-editor/placeholder": "输入内容…",
+    "long-text-editor/position": "行 {line} : 列 {column} · {lines} 行 · {chars} 字"
 }

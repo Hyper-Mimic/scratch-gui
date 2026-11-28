@@ -91,7 +91,8 @@ const addons = [
     'sprite-folders',
     'recolor-custom-blocks',
     'custom-editor-theme',
-    'hide-watermark'
+    'hide-watermark',
+    'long-text-editor'
 ];
 
 const newAddons = [

@@ -533,6 +533,12 @@
             "enabled": true,
             "settings": {}
         },
+        "long-text-editor": {
+            "enabled": true,
+            "settings": {
+                "threshold": 100
+            }
+        },
         "todo": {
             "enabled": false,
             "settings": {}

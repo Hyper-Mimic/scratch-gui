@@ -91,5 +91,6 @@ export default {
   "recolor-custom-blocks": () => import(/* webpackChunkName: "addon-entry-recolor-custom-blocks" */"../addons/recolor-custom-blocks/_runtime_entry.js"),
   "build-from-blocks": () => import(/* webpackChunkName: "addon-entry-build-from-blocks" */"../addons/build-from-blocks/_runtime_entry.js"),
   "custom-editor-theme": () => import(/* webpackChunkName: "addon-entry-custom-editor-theme" */"../addons/custom-editor-theme/_runtime_entry.js"),
-  "hide-watermark": () => import(/* webpackChunkName: "addon-entry-hide-watermark" */"../addons/hide-watermark/_runtime_entry.js")
+  "hide-watermark": () => import(/* webpackChunkName: "addon-entry-hide-watermark" */"../addons/hide-watermark/_runtime_entry.js"),
+  "long-text-editor": () => import(/* webpackChunkName: "addon-entry-long-text-editor" */ "../addons/long-text-editor/_runtime_entry.js")
 };

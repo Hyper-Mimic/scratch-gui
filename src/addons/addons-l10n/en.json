@@ -446,5 +446,12 @@
     "readme/menuLabel": "Add README",
     "readme/toolboxLabel": "README",
     "readme/defaultTitle": "Title",
-    "readme/emptyState": "No README yet. Right-click an empty area of the workspace and choose \"Add README\" to create one."
+    "readme/emptyState": "No README yet. Right-click an empty area of the workspace and choose \"Add README\" to create one.",
+    "long-text-editor/title": "Edit text",
+    "long-text-editor/hint": "Shift+Enter newline · Enter done · Esc cancel",
+    "long-text-editor/maximize": "Maximize",
+    "long-text-editor/find": "Find…",
+    "long-text-editor/find-close": "Close find",
+    "long-text-editor/placeholder": "Type something…",
+    "long-text-editor/position": "Ln {line}, Col {column} · {lines} lines · {chars} chars"
 }

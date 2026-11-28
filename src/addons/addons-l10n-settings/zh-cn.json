@@ -534,5 +534,8 @@
     "readme/@name": "README",
     "readme/@description": "把作品文档写成一条特殊的工作区注释。从工作区右上角的工具箱按钮打开；右键点击空白工作区即可添加 README。链接可切换 README 页面或跳转到书签。",
     "hide-watermark/@name": "隐藏工作区水印",
-    "hide-watermark/@description": "隐藏积木工作区左上角显示的小角色水印。"
+    "hide-watermark/@description": "隐藏积木工作区左上角显示的小角色水印。",
+    "long-text-editor/@name": "长文本编辑窗",
+    "long-text-editor/@description": "点击积木的文本输入框会在下方弹出可调整大小的多行编辑面板，而不是 Scratch 的单行输入框。触发字符数为 0 时每次都打开。Enter 完成，Shift+Enter 换行，Esc 取消。",
+    "long-text-editor/@settings-name-threshold": "触发字符数（0 表示总是打开）"
 }

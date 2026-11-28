@@ -1,0 +1,269 @@
+/* Only the panel's open/close transition can briefly push the WidgetDiv past
+   the viewport edge (it starts at the oversized native field) and produce a
+   page-level horizontal scrollbar. Clip only during that window — the rest of
+   the time the page keeps its normal horizontal scrolling. userscript.js adds
+   the class for the animation and removes it as soon as it settles. */
+html.hm-long-text-clip-x {
+  overflow-x: hidden !important;
+  overflow-x: clip !important;
+}
+
+/* Pin the native one-line editor at the viewport origin while it is still
+   being built. At high zoom a long field sits thousands of px to the right;
+   showEditor_ focuses the native input, and the browser scrolls the whole page
+   horizontally to reveal it. Fixed + 1px + clipped keeps that input out of the
+   document's scrollable overflow, so no scroll can happen before our panel
+   takes over. */
+.blocklyWidgetDiv.hm-long-text-pending {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  box-shadow: none !important;
+  transition: none !important;
+}
+
+.blocklyWidgetDiv.blocklyFieldPanel {
+  --hm-panel-bg: #1b1d24;
+  --hm-panel-surface: #22252e;
+  --hm-panel-fg: #e8eaf0;
+  --hm-panel-muted: #9aa0ae;
+  --hm-panel-border: #38404f;
+  --hm-panel-accent: #59c059;
+  display: flex !important;
+  flex-direction: column;
+  container-type: inline-size;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+  background: var(--hm-panel-bg);
+  color: var(--hm-panel-fg);
+  border: 1px solid var(--hm-panel-border) !important;
+  box-shadow: rgba(255, 255, 255, 0.08) 0 1px 0 inset,
+    rgba(0, 0, 0, 0.2) 0 1px 2px,
+    rgba(0, 0, 0, 0.35) 0 10px 24px -8px,
+    rgba(0, 0, 0, 0.45) 0 30px 60px -24px !important;
+  font-family: "Helvetica Neue", Helvetica, sans-serif;
+  font-size: 14px;
+  transition: left 0.22s cubic-bezier(0.2, 0.8, 0.3, 1),
+    top 0.22s cubic-bezier(0.2, 0.8, 0.3, 1),
+    width 0.22s cubic-bezier(0.2, 0.8, 0.3, 1),
+    height 0.22s cubic-bezier(0.2, 0.8, 0.3, 1),
+    opacity 0.11s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.blocklyFieldPanel .blocklyFieldPanelHeader {
+  flex: 0 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 8px;
+  background: linear-gradient(#6fc86f, #59c059);
+  border-bottom: 1px solid rgba(56, 148, 56, 0.9);
+  color: #fff;
+  user-select: none;
+  cursor: grab;
+}
+
+.blocklyFieldPanel.hm-long-text-dragging .blocklyFieldPanelHeader {
+  cursor: grabbing;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelTitle {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelActions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelBtn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  opacity: 1;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelBtn svg {
+  display: block;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelSearch {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  background: var(--hm-panel-surface);
+  border-bottom: 0 solid var(--hm-panel-border);
+  transition: height 0.18s ease, border-bottom-width 0.18s ease;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelSearch.open {
+  height: 34px;
+  border-bottom-width: 1px;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelSearchInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none !important;
+  background: transparent;
+  color: var(--hm-panel-fg);
+  font: inherit;
+  font-size: 12px;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelSearchInput::placeholder {
+  color: var(--hm-panel-muted);
+}
+
+.blocklyFieldPanel .blocklyFieldPanelSearchCount {
+  flex: 0 0 auto;
+  color: var(--hm-panel-accent);
+  font-size: 11px;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelSearchClose {
+  flex: 0 0 auto;
+  color: var(--hm-panel-muted);
+}
+
+.blocklyFieldPanel .blocklyFieldEditorScroll,
+.blocklyFieldPanel .blocklyFieldPanelScroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--hm-panel-bg);
+}
+
+.blocklyFieldPanel .blocklyFieldPanelGutter,
+.blocklyFieldPanel .blocklyFieldPanelMirror,
+.blocklyFieldPanel .blocklyFieldPanelSpacer,
+.blocklyFieldPanel .blocklyHtmlTextarea {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  font-family: "Helvetica Neue", Helvetica, sans-serif;
+  font-size: 16px;
+  line-height: 26px;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelMirror,
+.blocklyFieldPanel .blocklyFieldPanelSpacer {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.blocklyFieldPanel .blocklyHtmlTextarea {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  resize: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  background: transparent;
+  color: var(--hm-panel-fg);
+  caret-color: var(--hm-panel-accent);
+  overflow: auto;
+  box-shadow: none !important;
+}
+
+.blocklyFieldPanel .blocklyHtmlTextarea::placeholder {
+  color: var(--hm-panel-muted);
+}
+
+.blocklyFieldPanel .blocklyFieldPanelStatus {
+  flex: 0 0 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  height: 26px;
+  padding: 0 10px;
+  background: var(--hm-panel-surface);
+  border-top: 1px solid var(--hm-panel-border);
+  color: var(--hm-panel-muted);
+  font-size: 11px;
+  line-height: 26px;
+  user-select: none;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelPos {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelHint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container (max-width: 360px) {
+  .blocklyFieldPanelHint {
+    display: none;
+  }
+}
+
+.blocklyFieldPanel .blocklyFieldPanelGrip {
+  position: absolute;
+  z-index: 4;
+}
+
+.blocklyFieldPanel .blocklyFieldPanelGrip-n,
+.blocklyFieldPanel .blocklyFieldPanelGrip-s { left: 0; right: 0; height: 6px; cursor: ns-resize; }
+.blocklyFieldPanel .blocklyFieldPanelGrip-n { top: 0; }
+.blocklyFieldPanel .blocklyFieldPanelGrip-s { bottom: 0; }
+.blocklyFieldPanel .blocklyFieldPanelGrip-e,
+.blocklyFieldPanel .blocklyFieldPanelGrip-w { top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+.blocklyFieldPanel .blocklyFieldPanelGrip-e { right: 0; }
+.blocklyFieldPanel .blocklyFieldPanelGrip-w { left: 0; }
+.blocklyFieldPanel .blocklyFieldPanelGrip-ne,
+.blocklyFieldPanel .blocklyFieldPanelGrip-nw,
+.blocklyFieldPanel .blocklyFieldPanelGrip-se,
+.blocklyFieldPanel .blocklyFieldPanelGrip-sw { width: 14px; height: 14px; }
+.blocklyFieldPanel .blocklyFieldPanelGrip-ne { top: 0; right: 0; cursor: nesw-resize; }
+.blocklyFieldPanel .blocklyFieldPanelGrip-nw { top: 0; left: 0; cursor: nwse-resize; }
+.blocklyFieldPanel .blocklyFieldPanelGrip-se { bottom: 0; right: 0; cursor: nwse-resize; }
+.blocklyFieldPanel .blocklyFieldPanelGrip-sw { bottom: 0; left: 0; cursor: nesw-resize; }

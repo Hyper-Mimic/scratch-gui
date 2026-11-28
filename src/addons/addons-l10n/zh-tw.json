@@ -275,5 +275,12 @@
     "readme/menuLabel": "新增 README",
     "readme/toolboxLabel": "README",
     "readme/defaultTitle": "標題",
-    "readme/emptyState": "還沒有 README。在空白工作區點擊右鍵，選擇「新增 README」即可建立。"
+    "readme/emptyState": "還沒有 README。在空白工作區點擊右鍵，選擇「新增 README」即可建立。",
+    "long-text-editor/title": "編輯文字",
+    "long-text-editor/hint": "Shift+Enter 換行 · Enter 完成 · Esc 取消",
+    "long-text-editor/maximize": "最大化",
+    "long-text-editor/find": "搜尋…",
+    "long-text-editor/find-close": "關閉搜尋",
+    "long-text-editor/placeholder": "輸入內容…",
+    "long-text-editor/position": "行 {line} : 列 {column} · {lines} 行 · {chars} 字"
 }
