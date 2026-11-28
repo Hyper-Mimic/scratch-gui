@@ -241,6 +241,14 @@ class SB3Downloader extends React.Component {
         if (e && e.name === 'AbortError') {
             return;
         }
+        // The File System Access picker can be rejected by the browser / platform
+        // (no user activation, permissions policy, unsupported context). That is
+        // not a project save failure: fall back to the ordinary blob download so
+        // "Save as" still produces the .sb3 instead of a "could not save" alert.
+        if (e && e.name === 'NotAllowedError') {
+            this.downloadProject();
+            return;
+        }
         log.error(e);
         this.props.onShowSaveErrorAlert();
     }
