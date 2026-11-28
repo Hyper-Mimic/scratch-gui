@@ -31,17 +31,18 @@
     background: $ui-modal-background;
     border: 1px solid $ui-black-transparent;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
-    /* Entrance: a soft drop + fade so the card eases in instead of snapping. */
-    animation: alertIn 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    /* Entrance: a soft drop + fade so the card eases in instead of snapping.
+       Keep 120ms in sync with .closing and AlertsComponent.LEAVE_MS. */
+    animation: alertIn 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* A leaving alert keeps its slot for LEAVE_MS (matches AlertsComponent.LEAVE_MS) while it fades,
    slides up and collapses its height + bottom margin, so the alert below it slides up smoothly
    instead of jumping. The clone is mounted fresh with this class, so it plays alertOut (not
-   alertIn). */
+   alertIn). Same 120ms as the entrance. */
 .alert.closing {
     pointer-events: none;
-    animation: alertOut 240ms ease-in forwards;
+    animation: alertOut 120ms ease-in forwards;
 }
 
 @keyframes alertIn {

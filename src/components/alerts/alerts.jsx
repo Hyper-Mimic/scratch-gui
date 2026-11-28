@@ -8,9 +8,9 @@ import Alert from '../../containers/alert.jsx';
 import styles from './alerts.css';
 
 // How long the exit animation (see alert.css .closing / @keyframes alertOut) runs before the
-// alert is actually removed from the DOM. A small buffer over the 240ms CSS duration guarantees
-// the last frame is not cut off by an early unmount.
-const LEAVE_MS = 260;
+// alert is actually removed from the DOM. A 10ms buffer over the 120ms CSS duration guarantees
+// the last frame is not cut off by an early unmount. Entrance uses the same 120ms.
+const LEAVE_MS = 130;
 
 // Alerts are not guaranteed to carry a stable id (most standard alerts do via `alertId`, extension
 // alerts via `extensionId`, but some callers push bare objects). Keying by index would shift keys
@@ -120,20 +120,24 @@ const AlertsComponent = ({
     const confirmAlert = alertsList.find(a => a.showConfirm);
 
     return (
-        <Box
-            bounds="parent"
-            className={className}
-        >
-            <Box className={styles.alertsInnerContainer} >
-                {/*
-                    Live alerts and leaving clones render INTERLEAVED, ordered by stable id
-                    (minted in creation order; the redux list keeps insertion order).
-                    Cloning all leaving cards to the end of the list made the exit
-                    animation play at the bottom of the stack even when the dismissed
-                    card sat in the middle.
-                */}
-                {regularEntries.map(renderAlert)}
+        <React.Fragment>
+            <Box
+                bounds="parent"
+                className={className}
+            >
+                <Box className={styles.alertsInnerContainer} >
+                    {/*
+                        Live alerts and leaving clones render INTERLEAVED, ordered by stable id
+                        (minted in creation order; the redux list keeps insertion order).
+                        Cloning all leaving cards to the end of the list made the exit
+                        animation play at the bottom of the stack even when the dismissed
+                        card sat in the middle.
+                    */}
+                    {regularEntries.map(renderAlert)}
+                </Box>
             </Box>
+            {/* Portal sits outside the Box: Box validates children as
+                PropTypes.node, which does not accept a portal object. */}
             {confirmEntries.length > 0 && ReactDOM.createPortal(
                 <div
                     className={styles.confirmPortal}
@@ -153,7 +157,7 @@ const AlertsComponent = ({
                 </div>,
                 document.body
             )}
-        </Box>
+        </React.Fragment>
     );
 };
 
