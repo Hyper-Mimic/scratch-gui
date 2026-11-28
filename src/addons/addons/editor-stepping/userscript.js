@@ -3,8 +3,9 @@ import Highlighter from "./highlighter.js";
 
 export default async function ({ addon, console }) {
   const vm = addon.tab.traps.vm;
+  const Blockly = await addon.tab.traps.getBlockly();
 
-  const highlighter = new Highlighter(0, addon.settings.get("highlight-color"));
+  const highlighter = new Highlighter(0, addon.settings.get("highlight-color"), Blockly);
   addon.settings.addEventListener("change", () => {
     highlighter.setColor(addon.settings.get("highlight-color"));
   });

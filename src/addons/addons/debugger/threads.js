@@ -10,6 +10,7 @@ const concatInPlace = (copyInto, copyFrom) => {
 
 export default async function createThreadsTab({ debug, addon, console, msg }) {
   const vm = addon.tab.traps.vm;
+  const Blockly = await addon.tab.traps.getBlockly();
 
   const tab = debug.createHeaderTab({
     text: msg("tab-threads"),
@@ -21,7 +22,7 @@ export default async function createThreadsTab({ debug, addon, console, msg }) {
   logView.outerElement.classList.add("sa-debugger-threads");
   logView.placeholderElement.textContent = msg("no-threads-running");
 
-  const highlighter = new Highlighter(10, "#ff1111");
+  const highlighter = new Highlighter(10, "#ff1111", Blockly);
 
   logView.generateRow = (row) => {
     const root = document.createElement("div");
