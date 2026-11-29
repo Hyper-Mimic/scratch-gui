@@ -148,8 +148,42 @@ export default async function ({ addon, console, msg, safeMsg }) {
   // https://github.com/scratchfoundation/scratch-gui/blob/ddd2fa06f2afa140a46ec03be91796ded861e65c/src/containers/blocks.jsx#L344
   // https://github.com/scratchfoundation/scratch-gui/blob/2ceab00370ad7bd8ecdf5c490e70fd02152b3e2a/src/lib/make-toolbox-xml.js#L763
   // https://github.com/scratchfoundation/scratch-vm/blob/a0c11d6d8664a4f2d55632e70630d09ec6e9ae28/src/engine/runtime.js#L1381
+  // runtime.getBlocksXML 会把这些字段直接交给 xmlEscape；某些扩展（或已经过
+  // format-message 翻译、但未解包的 {message, format} 对象）写入的 name/id/颜色
+  // 不是字符串，xmlEscape 会打印 "Unexpected input recieved in replaceUnsafeChars"
+  // 并把对象原样拼进 XML。这里在调用原实现前统一归一为字符串。
+  const XML_STRING_FIELDS = ['name', 'id', 'color1', 'color2', 'menuIconURI', 'blockIconURI'];
+  const sanitizedFields = new Set();
+  const asXMLString = value => {
+    if (typeof value === 'string') return value;
+    if (value && typeof value === 'object') {
+      for (const key of ['message', 'default', 'text', 'id']) {
+        if (typeof value[key] === 'string') return value[key];
+      }
+    }
+    return value === undefined || value === null ? '' : String(value);
+  };
+  const sanitizeBlockInfo = runtime => {
+    const infos = runtime && runtime._blockInfo;
+    if (!Array.isArray(infos)) return;
+    for (const info of infos) {
+      if (!info || typeof info !== 'object') continue;
+      for (const field of XML_STRING_FIELDS) {
+        if (typeof info[field] === 'string' || !(field in info)) continue;
+        const dirty = info[field];
+        info[field] = asXMLString(dirty);
+        const key = `${info.id}.${field}`;
+        if (!sanitizedFields.has(key)) {
+          sanitizedFields.add(key);
+          console.warn(`data-category-tweaks-v2: normalized non-string ${field} of category`, info.id, dirty);
+        }
+      }
+    }
+  };
+
   const originalGetBlocksXML = vm.runtime.getBlocksXML;
   vm.runtime.getBlocksXML = function (target) {
+    sanitizeBlockInfo(this);
     const result = originalGetBlocksXML.call(this, target);
     hasSeparateListCategory = addon.settings.get("separateListCategory");
     if (!addon.self.disabled && hasSeparateListCategory) {
