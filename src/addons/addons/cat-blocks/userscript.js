@@ -3,10 +3,39 @@
  * It has been modified to work properly in our environment and fix some bugs.
  */
 
+import SettingsStore from "../../settings-store-singleton.js";
+
 export default async function ({ addon, console }) {
   const Blockly = await addon.tab.traps.getBlockly();
 
   const shouldWatchMouseCursor = addon.settings.get("watch");
+
+  // The cat face is drawn with a hardcoded black fill. On the dark block theme
+  // the hat block is dark too, so the eyes/mouth need to flip to white.
+  const getBlocksTheme = () => {
+    try {
+      const state = addon.tab.redux && addon.tab.redux.state;
+      const theme = state && state.scratchGui && state.scratchGui.theme && state.scratchGui.theme.theme;
+      return theme && theme.blocks;
+    } catch (e) {
+      return null;
+    }
+  };
+  // editor-theme3 owns the block text color when enabled; its four modes map
+  // to plain white/black exactly like its own uncoloredTextColor() does.
+  const theme3TextColor = () => {
+    try {
+      if (!SettingsStore.getAddonEnabled("editor-theme3")) return null;
+      const mode = SettingsStore.getAddonSetting("editor-theme3", "text");
+      if (mode === "white" || mode === "colorOnBlack") return "#ffffff";
+      if (mode === "black" || mode === "colorOnWhite") return "#000000";
+    } catch (e) {
+      // addon not loaded (yet) or setting missing -- fall back to the GUI theme
+    }
+    return null;
+  };
+  const catFaceFill = () =>
+    theme3TextColor() || (getBlocksTheme() === "dark" ? "#ffffff" : "#000000");
 
   Blockly.BlockSvg.prototype.CAT_BLOCKS = true;
 
@@ -24,7 +53,7 @@ export default async function ({ addon, console }) {
     "c1.9,0.9 4.9,5.2 6.8,11.1c2.6,0,5.2,0,7.8,0";
 
   Blockly.BlockSvg.prototype.renderCatFace_ = function () {
-    this.catPath_.svgFace.setAttribute("fill", "#000000");
+    this.catPath_.svgFace.setAttribute("fill", catFaceFill());
 
     var closedEye = Blockly.utils.createSvgElement("path", {}, this.svgFace_);
     closedEye.setAttribute(
@@ -328,6 +357,39 @@ export default async function ({ addon, console }) {
     this.lastCallTime = 0;
     this.CALL_FREQUENCY_MS = 60;
   };
+
+  // Blocks already on the workspace keep the fill assigned when they were
+  // drawn; repaint their faces when the user switches the block theme.
+  const refreshCatFaceFill = () => {
+    const fill = catFaceFill();
+    const workspaces = [];
+    const main = Blockly.getMainWorkspace();
+    if (main) {
+      workspaces.push(main);
+      const flyout = main.getFlyout && main.getFlyout();
+      if (flyout && flyout.getWorkspace) workspaces.push(flyout.getWorkspace());
+    }
+    for (const ws of workspaces) {
+      const blocks = ws.getAllBlocks && ws.getAllBlocks();
+      if (!blocks) continue;
+      for (const block of blocks) {
+        const face = block.catPath_ && block.catPath_.svgFace;
+        if (face && face.firstChild) face.setAttribute("fill", fill);
+      }
+    }
+  };
+  if (addon.tab.redux && addon.tab.redux.addEventListener) {
+    addon.tab.redux.addEventListener("statechanged", e => {
+      const detail = e.detail || {};
+      const before = detail.prev && detail.prev.scratchGui && detail.prev.scratchGui.theme && detail.prev.scratchGui.theme.theme;
+      const after = detail.next && detail.next.scratchGui && detail.next.scratchGui.theme && detail.next.scratchGui.theme.theme;
+      if (before && after && before.blocks !== after.blocks) refreshCatFaceFill();
+    });
+  }
+  SettingsStore.addEventListener("setting-changed", e => {
+    const detail = e.detail || {};
+    if (detail.addonId === "editor-theme3" && detail.settingId === "text") refreshCatFaceFill();
+  });
 
   const workspace = Blockly.getMainWorkspace();
   if (workspace) {
