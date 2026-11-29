@@ -187,18 +187,25 @@ const cssColor = (name, fallback) => {
 // keeps the same positive local coordinates and mirrors the whole path with
 // `transform="scale(-1 1)"`. Taking minX in RTL therefore measured the notch,
 // not the block, and made every rectangle ~4px wide.
-const maxPathX = block => {
+const pathData = block => {
     const path = block && block.svgPath_;
-    const d = path && typeof path.getAttribute === 'function' && path.getAttribute('d');
-    if (!d) return NaN;
-    const hs = d.match(/H\s*-?\d*\.?\d+/g) || [];
+    return path && typeof path.getAttribute === 'function' ? path.getAttribute('d') : null;
+};
+
+// `d` is passed in by blockRects so one DOM read feeds every measurement of
+// the same block. Reading it again in hatBounds/ownWidth/defineWidth was one
+// of the biggest minimap costs on large projects.
+const maxPathX = (block, d) => {
+    const data = d === undefined ? pathData(block) : d;
+    if (!data) return NaN;
+    const hs = data.match(/H\s*-?\d*\.?\d+/g) || [];
     if (!hs.length) return NaN;
     const maxX = Math.max(...hs.map(s => parseFloat(s.slice(1))));
     return Number.isFinite(maxX) ? maxX : NaN;
 };
 
-const ownWidth = block => {
-    const maxX = maxPathX(block);
+const ownWidth = (block, d) => {
+    const maxX = maxPathX(block, d);
     return Number.isFinite(maxX) ? maxX + 4 : NaN; // BlockSvg.CORNER_RADIUS = GRID_UNIT = 4
 };
 
@@ -212,8 +219,8 @@ const ownWidth = block => {
 // widens the block -- in the editor the vertex sits on the workspace's right
 // edge while the minimap's pink bar stopped inside the blue viewport frame.
 // Read the vertex from the path instead.
-const defineWidth = block => {
-    const maxX = maxPathX(block);
+const defineWidth = (block, d) => {
+    const maxX = maxPathX(block, d);
     return Number.isFinite(maxX) ? maxX + DEFINE_HAT_CORNER_RADIUS : NaN;
 };
 
@@ -243,16 +250,16 @@ const PROTOTYPE_WIDTH_EXTEND = 7; // workspace px; extend the green block's righ
 const DEFINE_HAT_CORNER_RADIUS = 20; // BlockSvg.DEFINE_HAT_CORNER_RADIUS = 5 * GRID_UNIT
 const DEFINE_HAT_TOP = DEFINE_HAT_CORNER_RADIUS;
 const boundsCache = typeof WeakMap === 'undefined' ? null : new WeakMap();
-const hatBounds = block => {
+const hatBounds = (block, d) => {
     if (!block) return null;
     if (block.type === DEFINE_BLOCK_TYPE) {
         return {left: 0, right: 0, top: -DEFINE_HAT_TOP};
     }
     const path = block.svgPath_;
-    const d = path && typeof path.getAttribute === 'function' && path.getAttribute('d');
-    if (!d) return null;
+    const data = d === undefined ? pathData(block) : d;
+    if (!data) return null;
     const cached = boundsCache && boundsCache.get(block);
-    if (cached && cached.d === d) return cached.bounds;
+    if (cached && cached.d === data) return cached.bounds;
     let bounds = null;
     if (path.isConnected && typeof path.getBBox === 'function') {
         try {
@@ -283,7 +290,7 @@ const hatBounds = block => {
         }
         bounds = {left: 0, right: 0, top: -top};
     }
-    if (boundsCache) boundsCache.set(block, {d, bounds});
+    if (boundsCache) boundsCache.set(block, {d: data, bounds});
     return bounds;
 };
 
@@ -405,11 +412,13 @@ const blockRects = workspace => {
         // dome too.
         const notch = block.nextConnection ? 8 : 0;
         const bodyHeight = Math.max(0, block.height - notch);
-        const hat = hatBounds(block);
+        // One SVG attribute read per block feeds all three measurements below.
+        const d = pathData(block);
+        const hat = hatBounds(block, d);
         const leftOverhang = hat ? Math.max(0, -hat.left) : 0;
         const rightOverhang = hat ? Math.max(0, hat.right) : 0;
         const topOverhang = hat ? Math.max(0, -hat.top) : 0;
-        const pathWidth = isDefine ? defineWidth(block) : ownWidth(block);
+        const pathWidth = isDefine ? defineWidth(block, d) : ownWidth(block, d);
         // Keep the larger of the two: block.width can include a connected
         // stack's width (block_render_svg_vertical.js:1376), while the path
         // vertex is the only source that includes the trailing name field.
@@ -681,7 +690,7 @@ const layoutPoint = (layout, x, y) => [
     layout.offsetY + (y - layout.box.y) * layout.scale
 ];
 
-const paint = (el, workspace, layout) => {
+const paint = (el, workspace, layout, cache) => {
     const canvas = el.querySelector('canvas');
     if (!canvas || !workspace || !el._viewBox) return;
     const pixelWidth = el._width || DEFAULT_WIDTH;
@@ -696,14 +705,27 @@ const paint = (el, workspace, layout) => {
     ctx.clearRect(0, 0, pixelWidth, pixelHeight);
 
     const view = el._viewBox;
-    const surface = cssColor('--ui-modal-background', '#ffffff');
+    // The smoothing loop repaints the same workspace contents for ~110ms after
+    // every scroll/zoom. Block rects, decorations and theme colours do not
+    // change inside that loop -- only the layout does -- so draw() snapshots
+    // them once and hands the snapshot to each frame. Recomputing them per
+    // frame was the dominant drag cost (SVG path parsing + getBBox + style
+    // reads), easily dwarfing the actual workspace work.
+    const colors = cache && cache.colors ? cache.colors : {
+        surface: cssColor('--ui-modal-background', '#ffffff'),
+        neutral: cssColor('--ui-black-transparent', '#d9d9d9'),
+        viewAccent: cssColor('--looks-secondary', '#4c97ff'),
+        viewStroke: cssColor('--ui-black-transparent', '#575e75'),
+        bookmarkAccent: cssColor('--looks-secondary', '#855cd6')
+    };
+    const surface = colors.surface;
     ctx.fillStyle = surface;
     ctx.fillRect(0, 0, pixelWidth, pixelHeight);
 
     const px = (x, y) => layoutPoint(layout, x, y);
 
-    const neutralColour = cssColor('--ui-black-transparent', '#d9d9d9');
-    const decorations = decorationRects(workspace);
+    const neutralColour = colors.neutral;
+    const decorations = cache ? cache.decorations : decorationRects(workspace);
     // Frames are containers: paint them first so scripts sitting inside stay
     // visible on top, and keep them translucent like the editor's frames.
     decorations.forEach(({kind, colour, left, top, width, height}) => {
@@ -716,7 +738,7 @@ const paint = (el, workspace, layout) => {
     });
     // Paint in editor z-order: later DOM siblings are drawn later and cover
     // earlier ones, matching bringToFront in the main workspace.
-    const rects = blockRects(workspace).sort((a, b) => a.z - b.z);
+    const rects = cache ? cache.rects : blockRects(workspace).sort((a, b) => a.z - b.z);
     rects.forEach(({block, left, top, width, height, bodyHeight, statementTops, statementDistance,
         rtl = false, leftOverhang = 0, rightOverhang = 0, topOverhang = 0}) => {
         if (!Number.isFinite(left) || !(width > 0) || !(height > 0)) return;
@@ -797,10 +819,10 @@ const paint = (el, workspace, layout) => {
     const viewWidth = Math.max(2, view.width * layout.scale);
     const viewHeight = Math.max(2, view.height * layout.scale);
     ctx.globalAlpha = 0.12;
-    ctx.fillStyle = cssColor('--looks-secondary', '#4c97ff');
+    ctx.fillStyle = colors.viewAccent;
     ctx.fillRect(vx, vy, viewWidth, viewHeight);
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = cssColor('--ui-black-transparent', '#575e75');
+    ctx.strokeStyle = colors.viewStroke;
     ctx.lineWidth = 1.5;
     ctx.strokeRect(vx + 0.5, vy + 0.5, viewWidth, viewHeight);
 
@@ -808,7 +830,7 @@ const paint = (el, workspace, layout) => {
     // a diamond for ones that remember a workspace viewport.
     const bookmarks = el._bookmarks || [];
     if (bookmarks.length) {
-        const accent = cssColor('--looks-secondary', '#855cd6');
+        const accent = colors.bookmarkAccent;
         bookmarks.forEach(({x, y, onBlock}) => {
             const [bx, by] = px(x, y);
             ctx.beginPath();
@@ -857,7 +879,7 @@ const stepLayout = (el, workspace) => {
     el._layout = done ? target : normalizedLayout(
         box, scale, el._width || DEFAULT_WIDTH, el._height || DEFAULT_HEIGHT
     );
-    paint(el, workspace, el._layout);
+    paint(el, workspace, el._layout, el._paintCache);
     if (!done) el._layoutRaf = requestAnimationFrame(() => stepLayout(el, workspace));
 };
 
@@ -909,9 +931,26 @@ const draw = (el, workspace, force) => {
         unionBoxes(contentBox, view),
         view, pixelWidth, pixelHeight
     );
+    // Snapshot the expensive, layout-independent inputs once per draw. The
+    // easing loop below calls paint() on every frame; without this snapshot it
+    // re-parses every block's SVG path and re-reads every theme colour 6-7
+    // times for a single scroll, which is what makes dragging feel sticky.
+    const rects = blockRects(workspace);
+    rects.sort((a, b) => a.z - b.z);
+    el._paintCache = {
+        rects,
+        decorations: decorationRects(workspace),
+        colors: {
+            surface: cssColor('--ui-modal-background', '#ffffff'),
+            neutral: cssColor('--ui-black-transparent', '#d9d9d9'),
+            viewAccent: cssColor('--looks-secondary', '#4c97ff'),
+            viewStroke: cssColor('--ui-black-transparent', '#575e75'),
+            bookmarkAccent: cssColor('--looks-secondary', '#855cd6')
+        }
+    };
     if (!el._layout) {
         el._layout = target;
-        paint(el, workspace, target);
+        paint(el, workspace, target, el._paintCache);
         return;
     }
     el._targetLayout = target;
