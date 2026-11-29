@@ -823,6 +823,23 @@ body:not(.sa-columns-enabled) [class*="gui_tab-panel"] [class*="gui_extension-bu
   background-color: var(--editorDarkMode-selector-compactScrollbar, #c1c8d1);
 }
 
+/* Load Custom Extension modal tabs (tw-custom-extension-modal), same compact
+   scale as the settings tabs above. */
+[class*="custom-extension-modal_body_"] {
+  padding: 0.75rem 1rem 1rem;
+}
+[class*="custom-extension-modal_type-selector-container_"] {
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+  border-bottom-width: 1px;
+}
+/* These tabs are <div>s, so the generic modal button rule above does not hit
+   them and no !important is needed. */
+[class*="custom-extension-modal_type-selector-button_"] {
+  padding: 0.25rem 0.625rem;
+  font-size: 0.8rem;
+}
+
 /* ============================================================
    Custom scrollbars
    These elements define their own ::-webkit-scrollbar-* styling (thin width, transparent

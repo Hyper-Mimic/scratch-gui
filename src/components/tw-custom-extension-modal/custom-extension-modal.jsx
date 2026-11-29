@@ -7,6 +7,7 @@ import FileInput from './file-input.jsx';
 import styles from './custom-extension-modal.css';
 import FancyCheckbox from '../tw-fancy-checkbox/checkbox.jsx';
 import {APP_NAME} from '../../lib/brand';
+import {placeTabIndicator, watchTabIndicator} from '../../lib/tab-indicator.js';
 
 const messages = defineMessages({
     title: {
@@ -16,8 +17,49 @@ const messages = defineMessages({
     }
 });
 
-const CustomExtensionModal = props => (
-    <Modal
+const CustomExtensionModal = props => {
+    // Same sliding-underline tab strip as the advanced settings modal. react-modal
+    // renders its children one commit after this component mounts, so a callback
+    // ref (not an object ref in componentDidMount) is what catches the strip.
+    const tabStripRef = React.useRef(null);
+    const tabIndicatorRef = React.useRef(null);
+    const unwatchRef = React.useRef(null);
+    const lastRef = React.useRef({type: props.type, locale: props.intl.locale});
+
+    const getActiveTab = () => tabStripRef.current &&
+        tabStripRef.current.querySelector('[data-active="true"]');
+
+    const setTabIndicator = React.useCallback(node => {
+        if (unwatchRef.current) {
+            unwatchRef.current();
+            unwatchRef.current = null;
+        }
+        tabIndicatorRef.current = node;
+        tabStripRef.current = node ? node.parentNode : null;
+        if (!node) return;
+        placeTabIndicator(tabStripRef.current, node, getActiveTab(), false);
+        unwatchRef.current = watchTabIndicator(tabStripRef.current, node, getActiveTab);
+    }, []);
+
+    React.useEffect(() => () => {
+        if (unwatchRef.current) unwatchRef.current();
+    }, []);
+
+    React.useEffect(() => {
+        const previous = lastRef.current;
+        lastRef.current = {type: props.type, locale: props.intl.locale};
+        if (!tabStripRef.current || !tabIndicatorRef.current) return;
+        // Switching tabs slides the bar; a locale change only re-measures it.
+        placeTabIndicator(
+            tabStripRef.current,
+            tabIndicatorRef.current,
+            getActiveTab(),
+            previous.type !== props.type
+        );
+    }, [props.type, props.intl.locale]);
+
+    return (
+        <Modal
         className={styles.modalContent}
         onRequestClose={props.onClose}
         contentLabel={props.intl.formatMessage(messages.title)}
@@ -70,6 +112,12 @@ const CustomExtensionModal = props => (
                             id="tw.customExtensionModal.text"
                         />
                     </div>
+                    {/* Sliding underline; last child so its left:0 origin matches the tabs'
+                        offsetLeft. Positioned by setTabIndicator. */}
+                    <span
+                        className={styles.tabIndicator}
+                        ref={setTabIndicator}
+                    />
                 </div>
 
                 {props.type === 'url' ? (
@@ -198,7 +246,8 @@ const CustomExtensionModal = props => (
             </Box>
         )}
     </Modal>
-);
+    );
+};
 
 CustomExtensionModal.propTypes = {
     intl: intlShape,
