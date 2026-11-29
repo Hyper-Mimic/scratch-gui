@@ -37,6 +37,21 @@ export default async function ({ addon, msg, console }) {
     return 0;
   };
 
+  // Debugger (and any other addon) registers its blocks through vm.addAddonBlock.
+  // They are procedures_call blocks but have no user-defined definition to jump
+  // to, so the context menu must not offer "jump to definition" for them.
+  const isAddonBlock = block => {
+    if (!block || block.type !== "procedures_call") return false;
+    try {
+      const vm = addon.tab.traps.vm;
+      const registry = vm && vm.runtime && vm.runtime.addonBlocks;
+      const procCode = typeof block.getProcCode === "function" ? block.getProcCode() : null;
+      return !!(procCode && registry && Object.prototype.hasOwnProperty.call(registry, procCode));
+    } catch (e) {
+      return false;
+    }
+  };
+
   function jumpTo(block) {
     // Wheel button...
     // Intercept clicks to allow jump to...?
@@ -75,7 +90,7 @@ export default async function ({ addon, msg, console }) {
       if (addon.self.disabled) return items;
       // The flyout branch of the context menu also fires for a right-click on the flyout
       // background, where there is no block at all.
-      if (!block || block.type !== "procedures_call") return items;
+      if (!block || block.type !== "procedures_call" || isAddonBlock(block)) return items;
 
       const makeSpaceItemIndex = items.findIndex((obj) => obj._isDevtoolsFirstItem);
       const insertBeforeIndex =
