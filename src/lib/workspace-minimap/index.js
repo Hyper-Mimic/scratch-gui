@@ -195,13 +195,21 @@ const pathData = block => {
 // `d` is passed in by blockRects so one DOM read feeds every measurement of
 // the same block. Reading it again in hatBounds/ownWidth/defineWidth was one
 // of the biggest minimap costs on large projects.
+const pathWidthCache = typeof WeakMap === 'undefined' ? null : new WeakMap();
 const maxPathX = (block, d) => {
     const data = d === undefined ? pathData(block) : d;
     if (!data) return NaN;
+    // The H-command regex over an SVG path is the most expensive per-block
+    // operation in the snapshot. Path data only changes when the block is
+    // actually re-rendered, so reuse the parsed value across content rebuilds.
+    const cached = pathWidthCache && pathWidthCache.get(block);
+    if (cached && cached.d === data) return cached.maxX;
     const hs = data.match(/H\s*-?\d*\.?\d+/g) || [];
     if (!hs.length) return NaN;
     const maxX = Math.max(...hs.map(s => parseFloat(s.slice(1))));
-    return Number.isFinite(maxX) ? maxX : NaN;
+    const result = Number.isFinite(maxX) ? maxX : NaN;
+    if (pathWidthCache) pathWidthCache.set(block, {d: data, maxX: result});
+    return result;
 };
 
 const ownWidth = (block, d) => {
@@ -690,42 +698,24 @@ const layoutPoint = (layout, x, y) => [
     layout.offsetY + (y - layout.box.y) * layout.scale
 ];
 
-const paint = (el, workspace, layout, cache) => {
-    const canvas = el.querySelector('canvas');
-    if (!canvas || !workspace || !el._viewBox) return;
-    const pixelWidth = el._width || DEFAULT_WIDTH;
-    const pixelHeight = el._height || DEFAULT_HEIGHT;
-    const dpr = window.devicePixelRatio || 1;
-    if (canvas.width !== Math.round(pixelWidth * dpr) || canvas.height !== Math.round(pixelHeight * dpr)) {
-        canvas.width = Math.round(pixelWidth * dpr);
-        canvas.height = Math.round(pixelHeight * dpr);
-    }
-    const ctx = canvas.getContext('2d');
+// Snapshot the static part of the map (surface, frames, blocks, comments)
+// into an offscreen canvas. Editing a block invalidates the snapshot, but
+// panning and zooming do not: a scroll frame then costs one drawImage plus the
+// viewport frame, instead of walking and repainting every block. That is the
+// difference between O(all blocks) and O(1) per frame, which matters once a
+// project has tens of thousands of blocks.
+const paintStatic = (layer, colors, decorations, rects, layout, pixelWidth, pixelHeight, dpr) => {
+    layer.width = Math.round(pixelWidth * dpr);
+    layer.height = Math.round(pixelHeight * dpr);
+    const ctx = layer.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, pixelWidth, pixelHeight);
-
-    const view = el._viewBox;
-    // The smoothing loop repaints the same workspace contents for ~110ms after
-    // every scroll/zoom. Block rects, decorations and theme colours do not
-    // change inside that loop -- only the layout does -- so draw() snapshots
-    // them once and hands the snapshot to each frame. Recomputing them per
-    // frame was the dominant drag cost (SVG path parsing + getBBox + style
-    // reads), easily dwarfing the actual workspace work.
-    const colors = cache && cache.colors ? cache.colors : {
-        surface: cssColor('--ui-modal-background', '#ffffff'),
-        neutral: cssColor('--ui-black-transparent', '#d9d9d9'),
-        viewAccent: cssColor('--looks-secondary', '#4c97ff'),
-        viewStroke: cssColor('--ui-black-transparent', '#575e75'),
-        bookmarkAccent: cssColor('--looks-secondary', '#855cd6')
-    };
     const surface = colors.surface;
     ctx.fillStyle = surface;
     ctx.fillRect(0, 0, pixelWidth, pixelHeight);
 
     const px = (x, y) => layoutPoint(layout, x, y);
-
     const neutralColour = colors.neutral;
-    const decorations = cache ? cache.decorations : decorationRects(workspace);
     // Frames are containers: paint them first so scripts sitting inside stay
     // visible on top, and keep them translucent like the editor's frames.
     decorations.forEach(({kind, colour, left, top, width, height}) => {
@@ -738,7 +728,6 @@ const paint = (el, workspace, layout, cache) => {
     });
     // Paint in editor z-order: later DOM siblings are drawn later and cover
     // earlier ones, matching bringToFront in the main workspace.
-    const rects = cache ? cache.rects : blockRects(workspace).sort((a, b) => a.z - b.z);
     rects.forEach(({block, left, top, width, height, bodyHeight, statementTops, statementDistance,
         rtl = false, leftOverhang = 0, rightOverhang = 0, topOverhang = 0}) => {
         if (!Number.isFinite(left) || !(width > 0) || !(height > 0)) return;
@@ -814,7 +803,13 @@ const paint = (el, workspace, layout, cache) => {
         ctx.lineWidth = 1;
         ctx.strokeRect(x + 0.5, y + 0.5, w, h);
     });
+};
 
+// Only the viewport frame and bookmarks move independently of the block layer.
+const paintOverlay = (ctx, el, layout, colors, pixelWidth, pixelHeight, dpr) => {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const view = el._viewBox;
+    const px = (x, y) => layoutPoint(layout, x, y);
     const [vx, vy] = px(view.x, view.y);
     const viewWidth = Math.max(2, view.width * layout.scale);
     const viewHeight = Math.max(2, view.height * layout.scale);
@@ -845,12 +840,79 @@ const paint = (el, workspace, layout, cache) => {
             }
             ctx.fillStyle = accent;
             ctx.fill();
-            ctx.strokeStyle = surface;
+            ctx.strokeStyle = colors.surface;
             ctx.lineWidth = 1;
             ctx.stroke();
         });
     }
 };
+
+const paint = (el, workspace, layout, snapshot, colors) => {
+    const canvas = el.querySelector('canvas');
+    if (!canvas || !workspace || !el._viewBox || !snapshot) return;
+    const pixelWidth = el._width || DEFAULT_WIDTH;
+    const pixelHeight = el._height || DEFAULT_HEIGHT;
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(pixelWidth * dpr) || canvas.height !== Math.round(pixelHeight * dpr)) {
+        canvas.width = Math.round(pixelWidth * dpr);
+        canvas.height = Math.round(pixelHeight * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = colors.surface;
+    ctx.fillRect(0, 0, pixelWidth, pixelHeight);
+
+    // The snapshot was rendered at its own layout/size. Map it to the current
+    // (eased) layout with one affine drawImage instead of re-rendering blocks.
+    const base = snapshot.layout;
+    if (base && snapshot.layer) {
+        const rx = pixelWidth / (snapshot.pixelWidth || pixelWidth);
+        const ry = pixelHeight / (snapshot.pixelHeight || pixelHeight);
+        const ratio = layout.scale / base.scale;
+        const kx = ratio / rx;
+        const ky = ratio / ry;
+        const tx = layout.offsetX + (base.box.x - layout.box.x) * layout.scale - base.offsetX * ratio;
+        const ty = layout.offsetY + (base.box.y - layout.box.y) * layout.scale - base.offsetY * ratio;
+        ctx.setTransform(dpr * kx, 0, 0, dpr * ky, dpr * tx, dpr * ty);
+        ctx.drawImage(snapshot.layer, 0, 0, pixelWidth, pixelHeight);
+    }
+    paintOverlay(ctx, el, layout, colors, pixelWidth, pixelHeight, dpr);
+};
+
+const LAYOUT_EPS = 0.5;
+const SCALE_EPS = 1e-5;
+
+const sameLayout = (a, b) => !!a && !!b &&
+    Math.abs(a.box.x - b.box.x) < LAYOUT_EPS &&
+    Math.abs(a.box.y - b.box.y) < LAYOUT_EPS &&
+    Math.abs(a.box.width - b.box.width) < LAYOUT_EPS &&
+    Math.abs(a.box.height - b.box.height) < LAYOUT_EPS &&
+    Math.abs(a.scale - b.scale) < SCALE_EPS;
+
+const readColors = () => ({
+    surface: cssColor('--ui-modal-background', '#ffffff'),
+    neutral: cssColor('--ui-black-transparent', '#d9d9d9'),
+    viewAccent: cssColor('--looks-secondary', '#4c97ff'),
+    viewStroke: cssColor('--ui-black-transparent', '#575e75'),
+    bookmarkAccent: cssColor('--looks-secondary', '#855cd6')
+});
+
+const colorsKey = colors => [
+    colors.surface, colors.neutral, colors.viewAccent,
+    colors.viewStroke, colors.bookmarkAccent
+].join('|');
+
+// Blockly.Events types that actually add/remove/move/resize workspace content.
+// UI events (selection, bubble open, field focus) and drag churn are excluded:
+// at tens of thousands of blocks they used to invalidate the geometry snapshot
+// on every pointer move. The drop fires a MOVE event, so the final position is
+// always covered.
+const CONTENT_EVENTS = new Set([
+    'create', 'delete', 'move', 'change',
+    'var_create', 'var_delete', 'var_rename',
+    'comment_create', 'comment_move', 'comment_change', 'comment_delete',
+    'frame_create', 'frame_move', 'frame_change', 'frame_delete'
+]);
 
 // Exponential ease towards the latest layout. ~110ms to cover 99.9% of the
 // remaining distance, frame-rate independent, and it chases a moving target so
@@ -879,7 +941,7 @@ const stepLayout = (el, workspace) => {
     el._layout = done ? target : normalizedLayout(
         box, scale, el._width || DEFAULT_WIDTH, el._height || DEFAULT_HEIGHT
     );
-    paint(el, workspace, el._layout, el._paintCache);
+    paint(el, workspace, el._layout, el._snapshot, el._colors);
     if (!done) el._layoutRaf = requestAnimationFrame(() => stepLayout(el, workspace));
 };
 
@@ -904,7 +966,15 @@ const draw = (el, workspace, force) => {
         return;
     }
     el._needsRedraw = false;
-    fitBesideFlyout(el);
+    // fitBesideFlyout() reads two bounding rects, i.e. forces layout. During a
+    // pan/zoom it is called once per frame for a value that cannot change;
+    // check it at most every 250ms. Pans pass force=true, so do not use that
+    // flag here — that would defeat the throttle on the exact path that needs it.
+    const now = performance.now();
+    if (!el._lastFit || now - el._lastFit > 250) {
+        el._lastFit = now;
+        fitBesideFlyout(el);
+    }
     refreshLabels(el);
     const metrics = workspace.getMetrics ? workspace.getMetrics() : {};
     const view = viewportBox(workspace, metrics);
@@ -931,32 +1001,69 @@ const draw = (el, workspace, force) => {
         unionBoxes(contentBox, view),
         view, pixelWidth, pixelHeight
     );
-    // Snapshot the expensive, layout-independent inputs once per draw. The
-    // easing loop below calls paint() on every frame; without this snapshot it
-    // re-parses every block's SVG path and re-reads every theme colour 6-7
-    // times for a single scroll, which is what makes dragging feel sticky.
-    const rects = blockRects(workspace);
-    rects.sort((a, b) => a.z - b.z);
-    el._paintCache = {
-        rects,
-        decorations: decorationRects(workspace),
-        colors: {
-            surface: cssColor('--ui-modal-background', '#ffffff'),
-            neutral: cssColor('--ui-black-transparent', '#d9d9d9'),
-            viewAccent: cssColor('--looks-secondary', '#4c97ff'),
-            viewStroke: cssColor('--ui-black-transparent', '#575e75'),
-            bookmarkAccent: cssColor('--looks-secondary', '#855cd6')
+    const colors = readColors();
+    const key = colorsKey(colors);
+    el._colors = colors;
+    // Rebuild the O(all blocks) snapshot only when content or theme changed.
+    // Pans, zooms and the 150ms mount probe only move the viewport frame, so
+    // they reuse the previous snapshot's rectangles and offscreen bitmap.
+    if (!el._snapshot || el._snapshot.workspace !== workspace ||
+            el._geometryDirty || el._colorsKey !== key ||
+            !el._snapshot.rects) {
+        if (!dragging || !el._snapshot || !el._snapshot.rects) {
+            const rects = blockRects(workspace);
+            rects.sort((a, b) => a.z - b.z);
+            el._snapshot = {
+                workspace,
+                rects,
+                decorations: decorationRects(workspace),
+                layer: null,
+                layout: null,
+                pixelWidth: 0,
+                pixelHeight: 0
+            };
+            el._geometryDirty = false;
+            el._colorsKey = key;
+            el._staticDirty = true;
         }
-    };
+    }
+    const snapshot = el._snapshot;
+    if (!snapshot) return;
+    // Re-render the static layer only when its inputs changed. The bitmap is
+    // laid out with the current layout; a later eased frame (or a resize) maps
+    // it with one affine drawImage, so neither needs an O(all blocks) redraw.
+    const dpr = window.devicePixelRatio || 1;
+    if (el._staticDirty || !snapshot.layer || snapshot.dpr !== dpr) {
+        const layer = snapshot.layer || document.createElement('canvas');
+        const layout = el._layout || target;
+        paintStatic(layer, colors, snapshot.decorations, snapshot.rects,
+            layout, pixelWidth, pixelHeight, dpr);
+        snapshot.layer = layer;
+        snapshot.layout = {
+            box: layout.box,
+            scale: layout.scale,
+            offsetX: layout.offsetX,
+            offsetY: layout.offsetY
+        };
+        snapshot.pixelWidth = pixelWidth;
+        snapshot.pixelHeight = pixelHeight;
+        snapshot.dpr = dpr;
+        el._staticDirty = false;
+    }
     if (!el._layout) {
         el._layout = target;
-        paint(el, workspace, target, el._paintCache);
+        paint(el, workspace, target, snapshot, colors);
         return;
     }
     el._targetLayout = target;
-    if (!el._layoutRaf) {
-        el._layoutLast = performance.now();
-        el._layoutRaf = requestAnimationFrame(() => stepLayout(el, workspace));
+    if (!sameLayout(el._layout, target)) {
+        if (!el._layoutRaf) {
+            el._layoutLast = performance.now();
+            el._layoutRaf = requestAnimationFrame(() => stepLayout(el, workspace));
+        }
+    } else if (!el._layoutRaf) {
+        // Nothing to ease: one direct paint moves the frame/bookmarks.
+        paint(el, workspace, target, snapshot, colors);
     }
 };
 
@@ -1160,9 +1267,12 @@ const wrapWorkspace = (el, workspace) => {
     }
     const onChange = event => {
         if (!event || typeof event.type !== 'string') return;
-        // Any workspace event can change the drawn area; the extra draws are
-        // coalesced into one rAF, and getBlocksBoundingBox() is cached. The
-        // schedule itself drops these while a project is running.
+        // Only content events invalidate the O(all blocks) snapshot. UI events
+        // (selection, bubble open, etc.) and per-frame drag churn must not.
+        // The drop itself fires a MOVE event, so the final position is covered.
+        if (CONTENT_EVENTS.has(event.type)) {
+            el._geometryDirty = true;
+        }
         schedule();
     };
     workspace.addChangeListener(onChange);
@@ -1202,7 +1312,10 @@ const mount = () => {
         injectionDiv.closest('[class*="gui_blocks-wrapper"]') ? injectionDiv : null;
     if (!host) return;
     if (mounted && mounted.parentNode === host && (!mounted._wrapped || mounted._wrapped.workspace === workspace)) {
-        draw(mounted, workspace);
+        // The 150ms probe is only here to notice a workspace swap (handled by
+        // refresh()) and to repaint after a run ends. A plain mount() call must
+        // not force an O(all blocks) redraw on a large workspace.
+        if (mounted._needsRedraw && !isProjectRunning()) draw(mounted, workspace);
         return;
     }
     unmount();
@@ -1314,6 +1427,10 @@ const mount = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
             window.removeEventListener('pointercancel', onUp);
+            // Re-render once at the final pixel size so the stretched bitmap
+            // from the drag is replaced by a crisp one.
+            el._staticDirty = true;
+            draw(el, workspace, true);
             if (resizeHandle.hasPointerCapture && resizeHandle.hasPointerCapture(ev.pointerId)) {
                 resizeHandle.releasePointerCapture(ev.pointerId);
             }
