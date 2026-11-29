@@ -80,6 +80,10 @@ button::-moz-focus-inner {
     margin-right: calc(($main-button-size - $more-button-size) / 2);
 
     position: absolute;
+    /* The costume/sound item numbers are absolutely positioned with z-index 2.
+       This strip has no z-index of its own, so those numbers paint on top of
+       the expanded toolbar when it overlaps a tile. */
+    z-index: 3;
     bottom: calc($main-button-size);
 
     margin-bottom: calc($main-button-size / -2);
