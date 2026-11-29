@@ -37,7 +37,6 @@ export default async ({ addon, msg, console }) => {
 
     const lineWithMagic = comment.text.split("\n").find((i) => i.endsWith(BOOKMARK_MAGIC));
     if (!lineWithMagic) {
-      console.warn("Bookmark comment does not contain valid line");
       return [];
     }
 
@@ -45,7 +44,6 @@ export default async ({ addon, msg, console }) => {
     try {
       return JSON.parse(jsonText);
     } catch (e) {
-      console.warn("Bookmark comment has invalid JSON", e);
       return [];
     }
   };
@@ -356,10 +354,7 @@ export default async ({ addon, msg, console }) => {
     };
     
     // Check theme after a small delay to ensure DOM is ready
-    setTimeout(() => {
-      // The theme is handled by CSS variables, no need for JavaScript detection
-      console.log('Bookmark plugin - Modal opened');
-    }, 10);
+    setTimeout(() => {}, 10);// The theme is handled by CSS variables, no need for JavaScript detection
 
     // Create bookmark list
     const bookmarkList = document.createElement("div");
