@@ -16,6 +16,7 @@ import {
 import log from './log';
 import {createVmMessages} from './tw-translations/index.js';
 import {getSetting, onSettingsChange, SETTING_FAST_PROJECT_LOADING} from './hypermimic-settings.js';
+import {install as installFastProjectLoader, uninstall as uninstallFastProjectLoader} from './fast-project-loader.js';
 
 /**
  * List of fonts that could be used by security prompts.
@@ -88,16 +89,22 @@ const vmManagerHOC = function (WrappedComponent) {
             }
         }
         /**
-         * Push the "Optimize project loading" setting onto the VM. Older VM
-         * builds have no setter, so guard instead of breaking startup.
+         * Push the "Optimize project loading" setting onto the VM. The VM has no
+         * native setter, so the fast loader is installed as a wrapper around
+         * vm.loadProject instead (see lib/fast-project-loader.js). It falls back
+         * to the stock parser for anything it cannot safely recognise.
          * @param {VirtualMachine} vm the editor's VM
          * @param {boolean=} value the new value; reads storage when omitted
          */
         applyFastProjectLoading (vm, value) {
-            if (!vm || typeof vm.setFastProjectLoading !== 'function') return;
+            if (!vm) return;
             const enabled = value === undefined ?
                 getSetting(SETTING_FAST_PROJECT_LOADING) : !!value;
-            vm.setFastProjectLoading(enabled);
+            if (enabled) {
+                installFastProjectLoader(vm);
+            } else {
+                uninstallFastProjectLoader(vm);
+            }
         }
         loadProject () {
             // tw: stop when loading new project
