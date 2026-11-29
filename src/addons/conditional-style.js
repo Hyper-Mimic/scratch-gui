@@ -88,7 +88,21 @@ class ConditionalStyle {
     getEnabledDependents () {
         const enabledDependents = [];
         for (const [addonId, condition] of this.dependents) {
-            if (condition()) {
+            let enabled = false;
+            try {
+                enabled = !!condition();
+            } catch (e) {
+                // One addon's condition reading a setting that no longer exists used
+                // to abort update() for EVERY stylesheet, so all addons lost their
+                // CSS at once with only a console error to show for it.
+                const note = typeof window !== 'undefined' && window.__hmAddonNote;
+                if (note) {
+                    const message = e && e.message ? e.message : String(e);
+                    note(addonId, 'style-condition-error', message, e);
+                }
+                console.error(`[addons] ${addonId}: style condition failed`, e);
+            }
+            if (enabled) {
                 enabledDependents.push(addonId);
             }
         }

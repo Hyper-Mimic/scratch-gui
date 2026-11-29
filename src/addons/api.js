@@ -1070,6 +1070,11 @@ class AddonRunner {
         // shows up with its addons missing.
         this.stage = 'created';
         this.startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        // `stage` is overwritten with 'done' as soon as the editor-only wait is
+        // registered, so keep separate flags for the two reasons a script may
+        // legitimately not have run yet.
+        this.scriptWait = false;
+        this.scriptSkipped = 0;
 
         /**
          * @type {Record<string, unknown>}
@@ -1215,32 +1220,49 @@ class AddonRunner {
     }
 
     settingsChanged() {
-        this.updateAllStyles();
-        this.publicAPI.addon.settings.dispatchEvent(new CustomEvent('change'));
+        note(this.id, 'settings-changed', 'refresh styles + dispatch change');
+        try {
+            this.updateAllStyles();
+            this.publicAPI.addon.settings.dispatchEvent(new CustomEvent('change'));
+        } catch (error) {
+            noteError(this.id, 'settingsChanged', error);
+        }
     }
 
     dynamicEnable() {
         if (this.loading) {
+            note(this.id, 'dynamic-enable-skipped', `still loading @${this.stage}`);
             return;
         }
 
         // This order is important. We need to update styles before calling the addon's dynamic
         // toggle event. We also need to update `disabled` before we can update styles because
         // the ConditionalStyle callbacks are implemented using the API.
-        this.publicAPI.addon.self.disabled = false;
-        this.updateAllStyles();
-        this.publicAPI.addon.self.dispatchEvent(new CustomEvent('reenabled'));
+        note(this.id, 'dynamic-enable', '');
+        try {
+            this.publicAPI.addon.self.disabled = false;
+            this.updateAllStyles();
+            this.publicAPI.addon.self.dispatchEvent(new CustomEvent('reenabled'));
+        } catch (error) {
+            noteError(this.id, 'dynamicEnable', error);
+        }
     }
 
     dynamicDisable() {
         if (this.loading) {
+            note(this.id, 'dynamic-disable-skipped', `still loading @${this.stage}`);
             return;
         }
 
         // See comment in dynamicEnable().
-        this.publicAPI.addon.self.disabled = true;
-        this.updateAllStyles();
-        this.publicAPI.addon.self.dispatchEvent(new CustomEvent('disabled'));
+        note(this.id, 'dynamic-disable', '');
+        try {
+            this.publicAPI.addon.self.disabled = true;
+            this.updateAllStyles();
+            this.publicAPI.addon.self.dispatchEvent(new CustomEvent('disabled'));
+        } catch (error) {
+            noteError(this.id, 'dynamicDisable', error);
+        }
     }
 
     async run() {
@@ -1250,18 +1272,23 @@ class AddonRunner {
         // chunk that arrived before the first render starts its addons just as correctly as one
         // that arrived after.
         this.stage = 'store';
+        note(this.id, 'stage', 'store');
         await whenStoreReady();
 
         this.stage = 'entry';
+        note(this.id, 'stage', 'entry (dynamic import)');
         const mod = await addonEntries[this.id]();
         this.resources = mod.resources;
+        note(this.id, 'entry-loaded', `resources: ${Object.keys(this.resources || {}).join(', ') || '(none)'}`);
 
         if (!this.manifest.noTranslations) {
             this.stage = 'translations';
+            note(this.id, 'stage', 'translations');
             await addonMessagesPromise;
         }
 
         this.stage = 'styles';
+        note(this.id, 'stage', 'styles');
 
         // Multiply by big number because the first userstyle is + 0, second is + 1, third is + 2, etc.
         // This number just has to be larger than the maximum number of userstyles in a single addon.
@@ -1276,9 +1303,20 @@ class AddonRunner {
                     SettingsStore.evaluateCondition(this.id, userstyle.if)
                 );
 
-                for (const [moduleId, cssText] of this.resources[userstyle.url]) {
-                    const sheet = conditionalStyles.create(moduleId, cssText);
-                    sheet.addDependent(this.id, userstylePrecedence, userstyleCondition);
+                try {
+                    let sheets = 0;
+                    for (const [moduleId, cssText] of this.resources[userstyle.url]) {
+                        const sheet = conditionalStyles.create(moduleId, cssText);
+                        sheet.addDependent(this.id, userstylePrecedence, userstyleCondition);
+                        sheets++;
+                    }
+                    note(this.id, 'style-installed', `${userstyle.url}: ${sheets} sheet(s)`);
+                } catch (error) {
+                    // A hand-written _runtime_entry.js with a bare CSS import makes
+                    // resources[url] a string, and `for...of` over it used to abort the
+                    // whole addon with no visible reason. Keep the rest of the addon alive.
+                    noteError(this.id, `userstyle ${userstyle.url}`, error);
+                    console.error(`[addons] ${this.id}: userstyle failed`, error);
                 }
             }
 
@@ -1304,29 +1342,56 @@ class AddonRunner {
         // expect) while the page is styled from its first frame.
         const runUserscripts = () => {
             if (!this.manifest.userscripts) {
+                note(this.id, 'scripts', 'none declared');
                 return;
             }
             for (const userscript of this.manifest.userscripts) {
-                if (!SettingsStore.evaluateCondition(userscript.if)) {
+                let conditionOk = false;
+                try {
+                    // evaluateCondition(addonId, condition) -- passing only the
+                    // condition made every `if.settings` check throw "Unknown addon"
+                    // and silently skip the userscript.
+                    conditionOk = SettingsStore.evaluateCondition(this.id, userscript.if);
+                } catch (error) {
+                    noteError(this.id, `condition ${userscript.url}`, error);
+                    continue;
+                }
+                if (!conditionOk) {
+                    this.scriptSkipped++;
+                    note(this.id, 'script-skipped', `${userscript.url}: condition is false`);
                     continue;
                 }
                 try {
                     this.resources[userscript.url](this.publicAPI);
+                    scriptRunCounts[this.id] = (scriptRunCounts[this.id] || 0) + 1;
+                    note(this.id, 'script-ran', userscript.url);
                 } catch (error) {
+                    noteError(this.id, `userscript ${userscript.url}`, error);
                     console.error(`[addons] ${this.id}: userscript failed`, error);
                 }
             }
         };
 
         this.stage = 'scripts';
+        note(this.id, 'stage', 'scripts');
         if (this.manifest.editorOnly) {
             // Returns undefined when the editor is already up, in which case there is nothing to wait
             // for. Deliberately not awaited: `loading` has to drop so the page is not held back by a
             // script that may legitimately wait a long time for the user to open the editor.
-            const enteringEditor = untilInEditor();
+            let enteringEditor;
+            try {
+                enteringEditor = untilInEditor();
+            } catch (error) {
+                noteError(this.id, 'untilInEditor', error);
+            }
             if (enteringEditor) {
                 this.stage = 'scripts-waiting-editor';
-                enteringEditor.then(runUserscripts);
+                this.scriptWait = true;
+                note(this.id, 'stage', 'scripts-waiting-editor');
+                enteringEditor.then(() => {
+                    this.scriptWait = false;
+                    runUserscripts();
+                }, error => noteError(this.id, 'editor wait', error));
             } else {
                 runUserscripts();
             }
@@ -1336,6 +1401,7 @@ class AddonRunner {
 
         this.stage = 'done';
         this.loading = false;
+        note(this.id, 'stage', 'done');
     }
 }
 AddonRunner.instances = [];
@@ -1344,6 +1410,89 @@ AddonRunner.instances = [];
 // used to disappear into an unhandled rejection -- the addon just silently did nothing. Recording
 // it keeps the page running and makes the reason visible (see the diagnostic hook at the bottom).
 const addonStartErrors = new Map();
+
+/* ------------------------------------------------------------------------- *
+ * HyperMimic addon diagnostics
+ *
+ * `addonsFailed` only covers errors thrown *outside* run(): a userscript that
+ * throws inside its own try/catch, a condition that evaluates false, a listener
+ * that dies on stale DOM, or a stylesheet whose condition throws are all invisible
+ * there. Those are exactly the "toggle is on but nothing happens" cases. Record
+ * every one of them in a bounded log so one console call can tell which link of
+ * the chain broke. The hooks are exposed on window because event-target.js and
+ * settings-store.js are imported by this module and must not import it back.
+ * ------------------------------------------------------------------------- */
+const DIAG_LOG_LIMIT = 300;
+const addonDiagLog = [];
+const addonRuntimeErrors = new Map();
+// Kept outside the bounded log: a cold start of ~70 addons produces more than
+// 300 entries, so deriving "did the script run" from the log itself would make
+// early addons look broken after the ring buffer wrapped.
+const scriptRunCounts = Object.create(null);
+
+const diagNow = () => Math.round(typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+// Intermittent failures are usually gone by the time someone opens DevTools.
+// Snapshot the whole runtime at the moment anything abnormal is recorded, so a
+// later `hmAddonLastFault()` still shows the state that produced it.
+const FAULT_KINDS = new Set([
+    'error', 'listener-error', 'style-condition-error', 'enable-blocked',
+    'script-skipped', 'dynamic-enable-skipped', 'dynamic-disable-skipped',
+    'unhandled-rejection'
+]);
+const faultHistory = [];
+const captureFault = entry => {
+    faultHistory.push({
+        t: entry.t,
+        trigger: {id: entry.id, kind: entry.kind, detail: entry.detail},
+        // Function declaration below is hoisted, so this is safe even when the
+        // first note() happens while this module is still evaluating.
+        snapshot: addonDiagnosticSnapshot()
+    });
+    if (faultHistory.length > 10) faultHistory.shift();
+};
+
+const note = (id, kind, detail, error) => {
+    const entry = {t: diagNow(), id: id || '-', kind, detail: String(detail)};
+    if (error) {
+        entry.error = error && error.stack ? String(error.stack) : String(error);
+    }
+    addonDiagLog.push(entry);
+    if (addonDiagLog.length > DIAG_LOG_LIMIT) {
+        addonDiagLog.splice(0, addonDiagLog.length - DIAG_LOG_LIMIT);
+    }
+    if (FAULT_KINDS.has(kind)) {
+        captureFault(entry);
+    }
+    return entry;
+};
+
+const noteError = (id, phase, error) => {
+    const message = error && error.message ? error.message : String(error);
+    note(id, 'error', `${phase}: ${message}`, error);
+    if (!addonRuntimeErrors.has(id)) addonRuntimeErrors.set(id, []);
+    addonRuntimeErrors.get(id).push({
+        t: diagNow(),
+        phase,
+        message,
+        stack: error && error.stack ? String(error.stack) : ''
+    });
+};
+
+if (typeof window !== 'undefined') {
+    window.__hmAddonNote = note;
+    window.__hmAddonNoteError = noteError;
+    // Most addon entry points call an async init() without awaiting it. A throw
+    // inside a while(true) wait loop therefore rejects a promise nobody owns:
+    // the loop dies, the addon looks switched off, and the console may not even
+    // show it. Capture these the same way as synchronous failures.
+    window.addEventListener('unhandledrejection', event => {
+        const reason = event.reason;
+        const message = reason && reason.message ? reason.message : String(reason);
+        note('-', 'unhandled-rejection', message, reason);
+    });
+}
+
 // One promise per addon started at boot, so an entry point can wait for the *addons* rather than
 // just for this module. Importing this file only means the runtime exists; the addons themselves
 // are dozens of separate chunks and finish seconds later on a cold cache. index.html waits on
@@ -1352,8 +1501,10 @@ const addonStartups = [];
 
 const runAddon = addonId => {
     const runner = new AddonRunner(addonId);
+    note(addonId, 'run-created', `enabledByDefault=${!!addons[addonId].enabledByDefault}`);
     const startup = runner.run().catch(error => {
         addonStartErrors.set(addonId, error);
+        noteError(addonId, `start @${runner.stage}`, error);
         console.error(`[addons] ${addonId} failed to start`, error);
     });
     addonStartups.push(startup);
@@ -1402,17 +1553,74 @@ const addonsReady = Promise.all(addonStartups);
  * off a load or changes state.
  * @returns {object} counters and per-addon status, safe to log or copy as JSON
  */
-window.hmAddonDebug = () => {
+function addonDiagnosticSnapshot () {
     const store = AddonHooks.appStateStore;
     const mode = store ? store.getState().scratchGui.mode : null;
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const now = diagNow();
+    const runners = new Map(AddonRunner.instances.map(r => [r.id, r]));
+    const enabledIds = Object.keys(addons).filter(id => SettingsStore.getAddonEnabled(id));
+
+    // A stylesheet only lists the addons whose condition currently returns true
+    // (conditional-style.js writes dataset.addons), so this is the ground truth
+    // for "the addon is enabled but its CSS is not applied".
+    const styleSheets = Array.from(document.querySelectorAll('.addons-styles > .scratch-addons-style'));
+    const styledIds = new Set();
+    styleSheets.forEach(el => {
+        (el.dataset.addons || '').split(',').forEach(id => {
+            if (id) styledIds.add(id);
+        });
+    });
+
+    const states = enabledIds.map(id => {
+        const runner = runners.get(id);
+        const manifest = addons[id] || {};
+        const runtimeErrors = addonRuntimeErrors.get(id) || [];
+        const scriptCount = (manifest.userscripts || []).length;
+        const styleCount = (manifest.userstyles || []).length;
+        const state = {
+            id,
+            stage: runner ? runner.stage : 'no-runner',
+            ms: runner ? now - runner.startedAt : 0,
+            scripts: scriptCount,
+            ran: scriptRunCounts[id] || 0,
+            waiting: runner ? runner.scriptWait : false,
+            skipped: runner ? runner.scriptSkipped : 0,
+            styles: styleCount,
+            styled: styledIds.has(id),
+            errors: runtimeErrors.length + (addonStartErrors.has(id) ? 1 : 0)
+        };
+        if (manifest.unsupported) {
+            state.why = 'manifest declares unsupported';
+        } else if (!runner) {
+            state.why = 'enabled but no runner was created';
+        } else if (addonStartErrors.has(id)) {
+            state.why = `start failed @${runner.stage}`;
+        } else if (runtimeErrors.length) {
+            state.why = runtimeErrors[runtimeErrors.length - 1].message;
+        } else if (runner.loading) {
+            state.why = `still loading @${runner.stage}`;
+        } else if (scriptCount && !state.ran) {
+            if (state.waiting) {
+                state.why = 'userscript deferred until the editor opens (editorOnly)';
+            } else if (state.skipped) {
+                state.why = `userscript skipped by if condition (${state.skipped})`;
+            } else {
+                state.why = 'no userscript ran (missing from chunk?)';
+            }
+        } else if (styleCount && !state.styled) {
+            state.why = 'no active stylesheet for this addon';
+        }
+        return state;
+    });
+
     return {
         storeReady: !!store,
         mode: mode ? {isPlayerOnly: mode.isPlayerOnly, isFullScreen: mode.isFullScreen, isEmbedded: mode.isEmbedded} : null,
         bodyClasses: document.body.className,
-        stylesheets: document.querySelectorAll('.addons-styles > .scratch-addons-style').length,
+        stylesheets: styleSheets.length,
         language,
-        addonsEnabled: Object.keys(addons).filter(id => SettingsStore.getAddonEnabled(id)).length,
+        addonsInstalled: Object.keys(addons).length,
+        addonsEnabled: enabledIds.length,
         addonsStarted: AddonRunner.instances.length,
         addonsPending: AddonRunner.instances.filter(r => r.loading).length,
         // `id@stage@ms`: which await each unfinished addon is sitting on, and for how long. Call this
@@ -1421,8 +1629,70 @@ window.hmAddonDebug = () => {
             .filter(r => r.loading)
             .map(r => `${r.id}@${r.stage}@${Math.round(now - r.startedAt)}`),
         addonsFailed: [...addonStartErrors.keys()],
-        failures: [...addonStartErrors.entries()].map(([id, error]) => `${id}: ${error && error.message ? error.message : error}`)
+        failures: [...addonStartErrors.entries()].map(([id, error]) => `${id}: ${error && error.message ? error.message : error}`),
+        enabledIds,
+        notStarted: enabledIds.filter(id => !runners.has(id)),
+        states,
+        // editorOnly addons on the project page are waiting by design; listing all
+        // ~50 of them as "problems" would bury the real failures.
+        problems: states.filter(s => s.why && !s.waiting),
+        deferred: states.filter(s => s.waiting),
+        runtimeErrors: Array.from(addonRuntimeErrors.entries()).map(([id, errors]) => ({id, errors})),
+        recentLog: addonDiagLog.slice(-40)
     };
+}
+
+window.hmAddonDebug = addonDiagnosticSnapshot;
+
+/** Last 10 abnormal events, each with the full runtime snapshot at that instant. */
+window.hmAddonFaults = () => faultHistory;
+/** The most recent fault snapshot, or null when nothing abnormal has happened. */
+window.hmAddonLastFault = () => faultHistory[faultHistory.length - 1] || null;
+
+/** Print the bounded event timeline. Pass a count, e.g. hmAddonLog(100). */
+window.hmAddonLog = (count = 40) => {
+    const entries = addonDiagLog.slice(-Math.max(1, Math.min(count | 0, DIAG_LOG_LIMIT)));
+    console.table(entries.map(e => ({
+        t: e.t,
+        id: e.id,
+        kind: e.kind,
+        detail: e.detail,
+        error: e.error ? e.error.split('\n')[0] : ''
+    })));
+    return entries;
+};
+
+/** One copy-pasteable text report of everything currently broken. */
+window.hmAddonReport = () => {
+    const s = addonDiagnosticSnapshot();
+    const mode = s.mode ? `player=${s.mode.isPlayerOnly} fullscreen=${s.mode.isFullScreen}` : 'no-store';
+    const lines = [
+        `[HM addons] ${new Date().toLocaleTimeString()} store=${s.storeReady} ${mode} ` +
+        `enabled=${s.addonsEnabled} started=${s.addonsStarted} pending=${s.addonsPending} ` +
+        `failed=${s.addonsFailed.length} styles=${s.stylesheets} lang=${s.language} ` +
+        `deferred=${s.deferred.length}`
+    ];
+    if (s.addonsFailed.length) {
+        lines.push(`start failures (${s.addonsFailed.length}):`);
+        s.failures.forEach(f => lines.push(`  - ${f}`));
+    }
+    if (s.problems.length) {
+        lines.push(`problems (${s.problems.length}):`);
+        s.problems.forEach(p => lines.push(
+            `  - ${p.id}: ${p.why} [stage=${p.stage} scripts=${p.ran}/${p.scripts} css=${p.styled ? 'on' : 'off'} errors=${p.errors}]`
+        ));
+    } else {
+        lines.push('problems: none');
+    }
+    const errs = s.runtimeErrors.filter(x => x.errors.length);
+    if (errs.length) {
+        lines.push('runtime errors (last 3 per addon):');
+        errs.forEach(x => x.errors.slice(-3).forEach(e => lines.push(`  - ${x.id} @${e.phase}: ${e.message}`)));
+    }
+    lines.push('Details: hmAddonDebug(); timeline: hmAddonLog(100)');
+    const text = lines.join('\n');
+    console.log(text);
+    return text;
 };
 
 export {addonsReady};

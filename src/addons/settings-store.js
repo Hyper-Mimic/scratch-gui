@@ -355,11 +355,15 @@ class SettingsStore extends EventTargetShim {
             // 检查是否与编辑器不兼容
             if (conflicts.includes('toolbox-category-drag')) {
                 // 与编辑器不兼容，不允许启用
+                const note = typeof window !== 'undefined' && window.__hmAddonNote;
+                if (note) note(addonId, 'enable-blocked', 'incompatible with HyperMimic');
                 console.warn(`Addon ${addonId} is not compatible with HyperMimic`);
                 return false;
             }
             
             if (conflicts.length > 0) {
+                const note = typeof window !== 'undefined' && window.__hmAddonNote;
+                if (note) note(addonId, 'enable-blocked', `conflicts: ${conflicts.join(', ')}`);
                 // Trigger conflict event instead of enabling
                 this.dispatchEvent(new CustomEvent('addon-conflict', {
                     detail: {
