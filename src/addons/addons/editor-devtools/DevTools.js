@@ -19,25 +19,75 @@ export default class DevTools {
     this.canShare = false;
 
     this.mouseXY = { x: 0, y: 0 };
+
+    this._diag = {rounds: 0, lastRoundAt: 0, initInnerCalls: 0, lastInitInnerAt: 0, lastError: null};
+    if (typeof window !== "undefined") {
+      window.hmDevToolsDebug = () => ({
+        ...this._diag,
+        // A stale reference present in this object but no longer in the document
+        // is the signature of the project-page remount bug.
+        codeTabAttached: !!(this.codeTab && document.contains(this.codeTab)),
+        costTabAttached: !!(this.costTab && document.contains(this.costTab)),
+        costTabBodyAttached: !!(this.costTabBody && document.contains(this.costTabBody)),
+        listeners: this.domHelpers.events.length,
+        mode: addon.tab.editorMode
+      });
+    }
   }
 
   async init() {
-    this.addContextMenus();
+    // Not awaited on purpose, but caught: a rejected context-menu setup used to
+    // become an unhandled rejection and leave the addon half-alive with no trace.
+    this.addContextMenus().catch(error => {
+      if (window.__hmAddonNoteError) {
+        window.__hmAddonNoteError("editor-devtools", "addContextMenus", error);
+      }
+      console.error("[editor-devtools] context menus failed", error);
+    });
     while (true) {
-      const root = await this.addon.tab.waitForElement("ul[class*=gui_tab-list_]", {
-        markAsSeen: true,
-        reduxEvents: [
-          "scratch-gui/mode/SET_PLAYER",
-          "fontsLoaded/SET_FONTS_LOADED",
-          "scratch-gui/locales/SELECT_LOCALE",
-        ],
-        reduxCondition: (state) => !state.scratchGui.mode.isPlayerOnly,
-      });
-      this.initInner(root);
+      let root = null;
+      this._diag.rounds++;
+      this._diag.lastRoundAt = Date.now();
+      try {
+        root = await this.addon.tab.waitForElement("ul[class*=gui_tab-list_]", {
+          markAsSeen: true,
+          reduxEvents: [
+            "scratch-gui/mode/SET_PLAYER",
+            "fontsLoaded/SET_FONTS_LOADED",
+            "scratch-gui/locales/SELECT_LOCALE",
+          ],
+          reduxCondition: (state) => !state.scratchGui.mode.isPlayerOnly,
+        });
+        const ready = this.initInner(root);
+        if (ready === false) {
+          throw new Error("tab list is not populated yet");
+        }
+      } catch (error) {
+        // Coming back from the project page remounts the tab list. A round that
+        // resolves a half-built list used to throw out of init(), ending the
+        // while loop permanently -- devtools stayed dead until a full reload.
+        // Release the seen mark so the next round can retry the SAME node
+        // (waitForElement hides seen elements forever otherwise), back off, and
+        // keep the loop alive.
+        if (root && this.addon.tab._seenElements) {
+          this.addon.tab._seenElements.delete(root);
+        }
+        this._diag.lastError = error && error.message ? error.message : String(error);
+        if (window.__hmAddonNoteError) {
+          window.__hmAddonNoteError("editor-devtools", "init loop", error);
+        }
+        console.error("[editor-devtools] init round failed, retrying", error);
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
     }
   }
   async addContextMenus() {
     const blockly = await this.addon.tab.traps.getBlockly();
+    // Keep the resolved instance on the object. The old code only had a local
+    // `blockly` here while the rest of the class used a free `Blockly`
+    // identifier that was never bound -- a ReferenceError on every path that
+    // reads the workspace (getWorkspace, box paste, clean up).
+    this.Blockly = blockly;
     const oldCleanUpFunc = blockly.WorkspaceSvg.prototype.cleanUp;
     const self = this;
     blockly.WorkspaceSvg.prototype.cleanUp = function () {
@@ -48,12 +98,40 @@ export default class DevTools {
       }
     };
 
-    let originalMsg = blockly.Msg.CLEAN_UP;
-    if (this.addon.settings.get("enableCleanUpPlus")) blockly.Msg.CLEAN_UP = this.m("clean-plus");
-    this.addon.settings.addEventListener("change", () => {
-      if (this.addon.settings.get("enableCleanUpPlus")) blockly.Msg.CLEAN_UP = this.m("clean-plus");
-      else blockly.Msg.CLEAN_UP = originalMsg;
-    });
+    // blocks.jsx calls ScratchMsgs.setLocale() on every editor mount and on
+    // language change. setLocale() rebuilds Blockly.Msg from the locale table
+    // (scratch_msgs.js:60: Blockly.Msg = Object.assign({}, Blockly.Msg, locales[locale])),
+    // which discards the CLEAN_UP label written below. That is why the menu text
+    // falls back to the native "Clean up Blocks" after a project-page round trip
+    // even though the setting is still on. Re-apply after every setLocale.
+    const originalMsg = blockly.Msg.CLEAN_UP;
+    const nativeCleanUp = () => {
+      const msgs = blockly.ScratchMsgs;
+      const table = msgs.locales && msgs.locales[msgs.currentLocale_];
+      return (table && table.CLEAN_UP) || originalMsg;
+    };
+    const applyCleanUpLabel = () => {
+      if (this.addon.settings.get("enableCleanUpPlus")) {
+        blockly.Msg.CLEAN_UP = this.m("clean-plus");
+      } else {
+        blockly.Msg.CLEAN_UP = nativeCleanUp();
+      }
+    };
+    this._applyCleanUpLabel = applyCleanUpLabel;
+    applyCleanUpLabel();
+
+    if (!blockly.ScratchMsgs._hmCleanUpPatched) {
+      const oldSetLocale = blockly.ScratchMsgs.setLocale;
+      const self = this;
+      blockly.ScratchMsgs.setLocale = function (...args) {
+        const result = oldSetLocale.apply(this, args);
+        if (self._applyCleanUpLabel) self._applyCleanUpLabel();
+        return result;
+      };
+      blockly.ScratchMsgs._hmCleanUpPatched = true;
+    }
+
+    this.addon.settings.addEventListener("change", () => applyCleanUpLabel());
 
     this.addon.tab.createBlockContextMenu(
       (items, block) => {
@@ -178,7 +256,12 @@ export default class DevTools {
   }
 
   getWorkspace() {
-    return Blockly.getMainWorkspace();
+    // Prefer the EDITOR workspace: getMainWorkspace() can point at the
+    // "make a new block" dialog's workspace, and is re-injected on a
+    // project-page round trip.
+    const getWorkspace = this.addon.tab.traps.getWorkspace;
+    if (getWorkspace && getWorkspace()) return getWorkspace();
+    return this.Blockly ? this.Blockly.getMainWorkspace() : null;
   }
 
   /**
@@ -717,7 +800,7 @@ export default class DevTools {
 
     if (e.keyCode === 86 && ctrlKey && !e.griff) {
       // Ctrl + V
-      if (Blockly.boxClipboard_ && Blockly.boxClipboard_.length) {
+      if (this.Blockly && this.Blockly.boxClipboard_ && this.Blockly.boxClipboard_.length) {
         // A box-selection copy (owned by scratch-blocks) is pending: let Blockly
         // handle the paste so every selected block follows the cursor as one
         // group. Checking boxClipboard_ here (rather than boxActive on Ctrl+C)
@@ -727,7 +810,7 @@ export default class DevTools {
         // scratch-blocks never clears boxClipboard_ itself, so a stale buffer
         // would otherwise make the next Ctrl+V paste the old box content. The
         // box paste has already spawned its duplicates by now, so clearing is safe.
-        setTimeout(() => { Blockly.boxClipboard_ = null; }, 0);
+        setTimeout(() => { if (this.Blockly) this.Blockly.boxClipboard_ = null; }, 0);
       } else if (this.addon.settings.get("enablePasteBlocksAtMouse")) {
         // Normal paste: hijack it and drag the freshly pasted blocks to the mouse.
         // (A box paste already follows the cursor, so it must not be hijacked.)
@@ -780,21 +863,32 @@ export default class DevTools {
   }
 
   initInner(root) {
-    let guiTabs = root.childNodes;
+    this._diag.initInnerCalls++;
+    this._diag.lastInitInnerAt = Date.now();
+    const guiTabs = root && root.childNodes;
+    const codeTab = guiTabs && guiTabs[0];
+    const costTab = guiTabs && guiTabs[1];
+    // Coming back from the project page resolves the tab list while React is
+    // still filling it. guiTabs[1] can be missing or a text node; reading .id
+    // off it used to throw and permanently end the caller's while loop.
+    if (!codeTab || !costTab || !costTab.id) {
+      return false;
+    }
 
-    if (this.codeTab && guiTabs[0] !== this.codeTab) {
+    if (this.codeTab && this.codeTab !== codeTab) {
       // We have been CHANGED!!! - Happens when going to project page, and then back inside again!!!
       this.domHelpers.unbindAllEvents();
     }
 
-    this.codeTab = guiTabs[0];
-    this.costTab = guiTabs[1];
-    this.costTabBody = document.querySelector("div[aria-labelledby=" + this.costTab.id + "]");
+    this.codeTab = codeTab;
+    this.costTab = costTab;
+    this.costTabBody = document.querySelector('div[aria-labelledby="' + this.costTab.id + '"]');
 
     this.domHelpers.bindOnce(document, "keydown", (...e) => this.eventKeyDown(...e), true);
     this.domHelpers.bindOnce(document, "mousemove", (...e) => this.eventMouseMove(...e), true);
     this.domHelpers.bindOnce(document, "mousedown", (...e) => this.eventMouseDown(...e), true); // true to capture all mouse downs 'before' the dom events handle them
     this.domHelpers.bindOnce(document, "mouseup", (...e) => this.eventMouseUp(...e), true);
+    return true;
   }
 }
 
