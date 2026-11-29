@@ -241,12 +241,32 @@ code {
     */
     display: flex;
     flex-direction: column;
+    /*
+        The dragged-sprite canvas lives here (inside stageOverlays), but the
+        stage wrapper's CSS zoom creates a stacking context that traps its
+        z-index: 1020. The toolbox (z 40), workspace toolbox (z 60), their
+        scrollbars and the find-bar (z 100/101) therefore paint over the sprite
+        being dragged. Give the whole column a stack level above them;
+        !important wins over the hide-flyout addon's 43 on the same element.
+        Keep it below alerts (490), the menu bar (491) and modals (510).
+    */
+    position: relative;
+    z-index: 102 !important;
     /* pad entire wrapper to the left and right; allow children to fill width */
     padding-left: $space;
     padding-right: $space;
 
     /* this will only ever be as wide as the stage */
     flex-basis: 0;
+}
+
+/* In Scratch fullscreen the .stage-wrapper.full-screen child is fixed at
+   z-index 500. Keeping this column at 61 would trap that 500 inside a lower
+   stacking context than the menu bar (491), so the bar paints over the
+   fullscreen stage and its controls. Back to auto (position:relative alone
+   does not create a stacking context) restores the intended order. */
+.stage-and-target-full-screen {
+    z-index: auto !important;
 }
 
 .target-wrapper {
