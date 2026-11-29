@@ -3,6 +3,11 @@
 .description {
     max-height: 250px;
     overflow: auto;
+    /* gui.css suppresses selection at the root to stop workspace drags from
+       anchoring a page-wide selection. Project descriptions are meant to be
+       copied, so opt this panel back in. */
+    -webkit-user-select: text;
+    user-select: text;
     white-space: pre-line;
     overflow-wrap: break-word;
     line-height: 1.5em;
