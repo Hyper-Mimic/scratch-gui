@@ -450,6 +450,7 @@
     "long-text-editor/title": "Edit text",
     "long-text-editor/hint": "Shift+Enter newline · Enter done · Esc cancel",
     "long-text-editor/maximize": "Maximize",
+    "long-text-editor/close": "Close",
     "long-text-editor/find": "Find…",
     "long-text-editor/find-close": "Close find",
     "long-text-editor/placeholder": "Type something…",

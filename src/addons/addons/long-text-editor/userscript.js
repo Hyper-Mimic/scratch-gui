@@ -1,3 +1,5 @@
+import SettingsStore from '../../settings-store-singleton.js';
+
 export default async function ({addon, msg}) {
     const Blockly = await addon.tab.traps.getBlockly();
     if (!Blockly || !Blockly.WidgetDiv || !Blockly.FieldTextInput) return;
@@ -22,12 +24,37 @@ export default async function ({addon, msg}) {
     const MIN_HEIGHT = 180;
     const DEFAULT_WIDTH = 640;
     const DEFAULT_HEIGHT = 420;
+    const MAXIMIZE_PATH = 'M6.2 2.8H2.8v3.4 M9.8 13.2h3.4V9.8';
+    const RESTORE_PATH = 'M2.8 6.2h3.4V2.8 M13.2 9.8H9.8v3.4';
     const CLOSE_MS = 140;
     let active = null;
     let closeToken = 0;
     // Blockly.WidgetDiv.show() force-clears the previous widget via hide(true).
     // That nested hide must not cancel the overflow clip installed by show().
     let insideWidgetShow = false;
+
+    // The panel header inherits white from the normal theme. editor-theme3 owns
+    // the block text color when enabled (its four modes map to white/black just
+    // like its uncoloredTextColor()); otherwise fall back to high-contrast blocks.
+    const titleColor = () => {
+        try {
+            if (SettingsStore.getAddonEnabled('editor-theme3')) {
+                const mode = SettingsStore.getAddonSetting('editor-theme3', 'text');
+                if (mode === 'white' || mode === 'colorOnBlack') return '#ffffff';
+                if (mode === 'black' || mode === 'colorOnWhite') return '#000000';
+            }
+        } catch (e) {
+            // addon not loaded (yet) or setting missing -- fall back to the GUI theme
+        }
+        try {
+            const state = addon.tab.redux && addon.tab.redux.state;
+            const theme = state && state.scratchGui && state.scratchGui.theme && state.scratchGui.theme.theme;
+            if (theme && theme.blocks === 'high-contrast') return '#000000';
+        } catch (e) {
+            // redux not ready
+        }
+        return null;
+    };
 
     // The panel starts from the native field's position/size, which can stick
     // past the right edge when the field is long and the workspace is zoomed
@@ -343,10 +370,25 @@ export default async function ({addon, msg}) {
             return text.length > 40 ? `${text.slice(0, 40)}…` : text;
         };
         const title = el('span', 'blocklyFieldPanelTitle', getTitlePreview(initialValue));
+        const titleColorValue = titleColor();
+        if (titleColorValue) title.style.color = titleColorValue;
         title.title = field.name || msg('title');
         const actions = el('div', 'blocklyFieldPanelActions');
-        const maxBtn = svgButton('blocklyFieldPanelBtnMax', msg('maximize'), 'M6.2 2.8H2.8v3.4 M9.8 13.2h3.4V9.8');
+        const maxBtn = svgButton('blocklyFieldPanelBtnMax', msg('maximize'), MAXIMIZE_PATH);
+        const closeBtn = svgButton('blocklyFieldPanelBtnClose', msg('close'), 'M4.4 4.4 11.6 11.6 M11.6 4.4 4.4 11.6');
+        // The SVG uses stroke="currentColor", so the same four-mode color as the
+        // title drives both header icons too.
+        if (titleColorValue) {
+            maxBtn.style.color = titleColorValue;
+            closeBtn.style.color = titleColorValue;
+        }
+        // The native field input commits the current value when its widget is
+        // hidden, so the X button behaves like Enter (done), not Escape.
+        closeBtn.addEventListener('click', () => {
+            if (active && active.close) active.close();
+        });
         actions.appendChild(maxBtn);
+        actions.appendChild(closeBtn);
         header.appendChild(title);
         header.appendChild(actions);
 
@@ -497,6 +539,10 @@ export default async function ({addon, msg}) {
             textarea.focus();
         });
         let restoreRect = null;
+        const setMaxBtnPath = d => {
+            const path = maxBtn.querySelector('path');
+            if (path) path.setAttribute('d', d);
+        };
         maxBtn.addEventListener('click', () => {
             // 最大化后 panel 不再锚在字段上，别让弹窗动画的重定位把它拽回去。
             if (active) {
@@ -505,6 +551,7 @@ export default async function ({addon, msg}) {
             }
             panel.style.transition = RECT_TRANSITION;
             if (restoreRect) {
+                setMaxBtnPath(MAXIMIZE_PATH);
                 const finalRect = restoreRect;
                 applyRect(panel, finalRect);
                 restoreRect = null;
@@ -519,6 +566,7 @@ export default async function ({addon, msg}) {
                 return;
             }
             restoreRect = readRect(panel);
+            setMaxBtnPath(RESTORE_PATH);
             const workspaceRect = getWorkspaceRect(field);
             if (workspaceRect) {
                 applyRect(panel, workspaceRect);

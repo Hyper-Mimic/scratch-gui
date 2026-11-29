@@ -279,6 +279,7 @@
     "long-text-editor/title": "編輯文字",
     "long-text-editor/hint": "Shift+Enter 換行 · Enter 完成 · Esc 取消",
     "long-text-editor/maximize": "最大化",
+    "long-text-editor/close": "關閉",
     "long-text-editor/find": "搜尋…",
     "long-text-editor/find-close": "關閉搜尋",
     "long-text-editor/placeholder": "輸入內容…",
