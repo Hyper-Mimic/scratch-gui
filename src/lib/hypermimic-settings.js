@@ -73,6 +73,10 @@ const SETTING_FAST_PROJECT_LOADING = 'fastProjectLoading';
 // Whether holding ctrl and dragging on empty workspace draws a selection box (scratch-blocks'
 // `boxSelect` inject option, stored as `workspace.options.hasBoxSelect`). See containers/blocks.
 const SETTING_BOX_SELECT = 'boxSelect';
+// Whether closing a Blockly DropDownDiv (field editor, variable reporter value bubble, context
+// menus) plays the 0.25s fly-back-and-fade animation, or hides instantly. Off restores the
+// pre-11-14 behaviour; see containers/blocks.jsx where the DropDownDiv.hide wrapper reads it.
+const SETTING_DROPDOWN_HIDE_ANIMATION = 'dropdownHideAnimation';
 // Whether the block workspace's right-click menu offers "add a frame" (the bordered box that groups
 // blocks). Off hides both entries: the empty-workspace one and the box-selection one. The flag is
 // consumed by scratch-blocks as `options.frames` (workspace_svg.js / block_svg.js).
@@ -115,6 +119,7 @@ const DEFAULTS = {
     [SETTING_VIEWPORT_CULLING]: true,
     [SETTING_FAST_PROJECT_LOADING]: true,
     [SETTING_BOX_SELECT]: true,
+    [SETTING_DROPDOWN_HIDE_ANIMATION]: true,
     [SETTING_ALLOW_FRAMES]: true,
     [SETTING_STAGE_COLUMN_RESIZE]: false,
     [SETTING_SELECTOR_RESIZE]: false,
@@ -260,6 +265,7 @@ export {
     SETTING_VIEWPORT_CULLING,
     SETTING_FAST_PROJECT_LOADING,
     SETTING_BOX_SELECT,
+    SETTING_DROPDOWN_HIDE_ANIMATION,
     SETTING_ALLOW_FRAMES,
     SETTING_STAGE_COLUMN_RESIZE,
     SETTING_SELECTOR_RESIZE,

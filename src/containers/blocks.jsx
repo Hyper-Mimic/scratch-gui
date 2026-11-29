@@ -55,6 +55,7 @@ import {
     onSettingsChange,
     SETTING_VIEWPORT_CULLING,
     SETTING_BOX_SELECT,
+    SETTING_DROPDOWN_HIDE_ANIMATION,
     SETTING_ALLOW_FRAMES
 } from '../lib/hypermimic-settings.js';
 
@@ -95,6 +96,24 @@ const addFunctionListener = (object, property, callback) => {
     };
 };
 
+// reboot: hideChaff() always animates the drop-down closed (0.25s fly-back). Keep that as the
+// default, but let the workspace setting switch it back to an instant hide. Wrap hide() once on
+// the shared DropDownDiv singleton; the setting is read at call time so toggling takes effect
+// immediately, with no workspace rebuild.
+const installDropdownHideAnimation = ScratchBlocks => {
+    const div = ScratchBlocks.DropDownDiv;
+    if (!div || div._hmHideAnimationInstalled) return;
+    const originalHide = div.hide;
+    div.hide = function () {
+        if (!getSetting(SETTING_DROPDOWN_HIDE_ANIMATION)) {
+            div.hideWithoutAnimation();
+            return;
+        }
+        return originalHide.apply(this, arguments);
+    };
+    div._hmHideAnimationInstalled = true;
+};
+
 const DroppableBlocks = DropAreaHOC([
     DragConstants.BACKPACK_CODE
 ])(BlocksComponent);
@@ -105,6 +124,7 @@ class Blocks extends React.Component {
         this.ScratchBlocks = VMScratchBlocks(props.vm, false);
 
         window.ScratchBlocks = this.ScratchBlocks;
+        installDropdownHideAnimation(this.ScratchBlocks);
         AddonHooks.blockly = this.ScratchBlocks;
         AddonHooks.blocklyCallbacks.forEach(i => i());
         AddonHooks.blocklyCallbacks.length = [];

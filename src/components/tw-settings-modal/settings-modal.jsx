@@ -48,6 +48,7 @@ import {
     SETTING_VIEWPORT_CULLING,
     SETTING_FAST_PROJECT_LOADING,
     SETTING_BOX_SELECT,
+    SETTING_DROPDOWN_HIDE_ANIMATION,
     SETTING_ALLOW_FRAMES,
     SETTING_STAGE_COLUMN_RESIZE,
     SETTING_SELECTOR_RESIZE,
@@ -411,6 +412,16 @@ const messages = defineMessages({
         defaultMessage: 'Holding ctrl and dragging on an empty part of the workspace draws a selection box around the blocks it touches. Turn this off if the box keeps appearing when you meant to pan the workspace.',
         description: 'Ctrl + drag box selection setting help',
         id: 'hm.settingsModal.boxSelectHelp'
+    },
+    dropdownHideAnimation: {
+        defaultMessage: 'Animate drop-down closing',
+        description: 'Setting that controls whether drop-down menus fade out when closing',
+        id: 'hm.settingsModal.dropdownHideAnimation'
+    },
+    dropdownHideAnimationHelp: {
+        defaultMessage: 'When a drop-down closes, such as the value shown after clicking a reporter block, it flies back and fades out over 0.25 seconds. Turn this off to close them instantly instead.',
+        description: 'Help text of the drop-down hide animation setting',
+        id: 'hm.settingsModal.dropdownHideAnimationHelp'
     },
     allowFrames: {
         defaultMessage: 'Allow adding frames',
@@ -1927,6 +1938,12 @@ class SettingsModalComponent extends React.Component {
                                     onChange={this.handleToggleSetting(SETTING_BOX_SELECT)}
                                     label={<FormattedMessage {...messages.boxSelect} />}
                                     help={<FormattedMessage {...messages.boxSelectHelp} />}
+                                />
+                                <BooleanSetting
+                                    value={settings.dropdownHideAnimation}
+                                    onChange={this.handleToggleSetting(SETTING_DROPDOWN_HIDE_ANIMATION)}
+                                    label={<FormattedMessage {...messages.dropdownHideAnimation} />}
+                                    help={<FormattedMessage {...messages.dropdownHideAnimationHelp} />}
                                 />
                                 <BooleanSetting
                                     value={settings.allowFrames}
