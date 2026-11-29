@@ -15,4 +15,17 @@ FancyCheckbox.propTypes = {
     className: PropTypes.string
 };
 
+const FancyRadio = props => (
+    <input
+        {...props}
+        type="radio"
+        className={classNames(props.className, styles.radio)}
+    />
+);
+
+FancyRadio.propTypes = {
+    className: PropTypes.string
+};
+
+export {FancyRadio};
 export default FancyCheckbox;

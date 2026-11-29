@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import React from 'react';
 import Modal from '../../containers/modal.jsx';
 import Box from '../box/box.jsx';
+import FancyCheckbox from '../tw-fancy-checkbox/checkbox.jsx';
 import { defineMessages, injectIntl, intlShape, FormattedMessage } from 'react-intl';
 
 import booleanInputIcon from './icon--boolean-input.svg';
@@ -126,9 +127,8 @@ const CustomProcedures = props => {
                             </div>
                             <div className={styles.checkboxRow}>
                                 <label>
-                                    <input
+                                    <FancyCheckbox
                                         checked={warp}
-                                        type="checkbox"
                                         onChange={onToggleWarp}
                                     />
                                     <FormattedMessage

@@ -36,6 +36,13 @@
     font-size: .875rem;
 }
 
+/* The autofocused name field should keep its own border, not the browser's
+   focus-visible outline (which sits at outline-offset: 0). */
+.variable-name-text-input:focus,
+.variable-name-text-input:focus-visible {
+    outline: none !important;
+}
+
 .info-message {
     font-weight: normal;
     font-size: .875rem;
@@ -48,6 +55,12 @@
     font-weight: normal;
     justify-content: space-between;
     margin-bottom: 1.5rem;
+}
+
+/* Keep the round radio centred with its label text, same as the checkbox. */
+.options-row label {
+    display: inline-flex;
+    align-items: center;
 }
 
 .button-row {
@@ -87,6 +100,13 @@
     text-align: center;
     width: 100%;
     margin: 0 auto;
+}
+
+/* Center the FancyCheckbox with its label text instead of leaving it on the
+   replaced element's baseline, which reads as sitting too high. */
+.cloud-option label {
+    display: inline-flex;
+    align-items: center;
 }
 
 .cloud-option-text {

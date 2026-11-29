@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import React from 'react';
 
 import Box from '../box/box.jsx';
+import FancyCheckbox, {FancyRadio} from '../tw-fancy-checkbox/checkbox.jsx';
 import Modal from '../../containers/modal.jsx';
 
 import styles from './prompt.css';
@@ -91,10 +92,9 @@ const PromptComponent = props => (
                             </div> :
                             <Box className={styles.optionsRow}>
                                 <label>
-                                    <input
+                                    <FancyRadio
                                         checked={props.globalSelected}
                                         name="variableScopeOption"
-                                        type="radio"
                                         value="global"
                                         onChange={props.onScopeOptionSelection}
                                     />
@@ -105,11 +105,10 @@ const PromptComponent = props => (
                                 <label
                                     className={classNames({[styles.disabledLabel]: props.cloudSelected})}
                                 >
-                                    <input
+                                    <FancyRadio
                                         checked={!props.globalSelected}
                                         disabled={props.cloudSelected}
                                         name="variableScopeOption"
-                                        type="radio"
                                         value="local"
                                         onChange={props.onScopeOptionSelection}
                                     />
@@ -123,10 +122,9 @@ const PromptComponent = props => (
                                 <label
                                     className={classNames({[styles.disabledLabel]: !props.canAddCloudVariable})}
                                 >
-                                    <input
+                                    <FancyCheckbox
                                         checked={props.cloudSelected && props.canAddCloudVariable}
                                         disabled={!props.canAddCloudVariable}
-                                        type="checkbox"
                                         onChange={props.onCloudVarOptionChange}
                                     />
                                     <FormattedMessage

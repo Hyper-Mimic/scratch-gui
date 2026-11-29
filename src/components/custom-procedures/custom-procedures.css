@@ -76,6 +76,13 @@
     margin-top: 1rem;
 }
 
+/* FancyCheckbox is an 18px replaced element; on its own baseline it sits
+   above the label text. Center the two on the label's line box. */
+.checkbox-row label {
+    display: inline-flex;
+    align-items: center;
+}
+
 /* Confirmation buttons at the bottom of the modal */
 .button-row {
     margin-top: 1rem;

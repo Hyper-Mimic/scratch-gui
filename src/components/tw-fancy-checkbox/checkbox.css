@@ -22,3 +22,28 @@
     background-color: $looks-secondary;
     background-image: url("./checkbox.svg");
 }
+
+/* Same footprint, colours and focus ring as the checkbox, with a round
+   outline and a white dot in the middle when selected. */
+.radio {
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    transition: .2s;
+    background-color: $ui-white;
+    transition-property: background-color;
+    background-size: 100%;
+    border: 1px solid $ui-black-transparent;
+    outline: none;
+}
+.radio:hover, .radio:focus, .radio:active, .radio:checked {
+    border-color: $looks-secondary;
+}
+.radio:focus, .radio:active {
+    box-shadow: 0 0 0 3px $looks-transparent;
+}
+.radio:checked {
+    background-color: $looks-secondary;
+    background-image: radial-gradient(circle, $ui-white 0 4px, transparent 4.5px);
+}
