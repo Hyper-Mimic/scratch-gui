@@ -13,6 +13,20 @@ import {
     onSettingsChange,
     SETTING_WORKSPACE_MINIMAP
 } from '../hypermimic-settings.js';
+import {hmMessage} from '../hm-message.js';
+
+const RESIZE_ARIA_MESSAGE = {
+    id: 'hm.workspaceMinimap.resizeAria',
+    defaultMessage: 'Resize minimap'
+};
+const RESIZE_TITLE_MESSAGE = {
+    id: 'hm.workspaceMinimap.resizeTitle',
+    defaultMessage: 'Drag to resize the minimap'
+};
+const BOOKMARK_MESSAGE = {
+    id: 'hm.workspaceMinimap.bookmark',
+    defaultMessage: 'Bookmark'
+};
 
 const DEFAULT_WIDTH = 192;
 const DEFAULT_HEIGHT = 120;
@@ -24,7 +38,9 @@ const MAX_HEIGHT = 300;
 const FLYOUT_GAP = 8;
 // Zoom controls sit at right:12px, width 36px, so their left edge is at 48px.
 // Leave the same 12px as the controls' right inset between them and the map.
+// RTL mirrors the editor: the controls move to bottom-left, so does the map.
 const OUTER_RIGHT = 60;
+const OUTER_LEFT = 60;
 const PADDING = 8;
 const STYLE_ID = 'hm-workspace-minimap-style';
 
@@ -82,7 +98,9 @@ const injectStyle = () => {
     position: absolute;
     height: 1px;
     border-radius: 0.5px;
-    background: var(--ui-black-transparent, #575e75);
+    /* Same accent token as the flyout resize strip. custom-editor-theme overrides
+       --looks-secondary with !important, so the addon accent wins over the GUI one. */
+    background: var(--looks-secondary, #855cd6);
     transform: rotate(-45deg);
 }
 .hm-workspace-minimap-resize::before {
@@ -96,6 +114,39 @@ const injectStyle = () => {
     top: 7.5px;
 }
 .hm-workspace-minimap:hover .hm-workspace-minimap-resize {opacity: 1;}
+/* RTL mirrors the corner: zoom controls are bottom-left, the flyout is on the
+   right, and the map grows rightwards from its pinned left edge. :dir(rtl)
+   also covers layouts whose direction comes from CSS rather than a dir attr. */
+[dir="rtl"] .hm-workspace-minimap,
+:dir(rtl) .hm-workspace-minimap {
+    right: auto;
+    left: ${OUTER_LEFT}px;
+}
+[dir="rtl"] .hm-workspace-minimap-resize,
+:dir(rtl) .hm-workspace-minimap-resize {
+    left: auto;
+    right: 2px;
+    cursor: nesw-resize;
+}
+[dir="rtl"] .hm-workspace-minimap-resize::before,
+:dir(rtl) .hm-workspace-minimap-resize::before {
+    left: auto;
+    right: 0;
+}
+[dir="rtl"] .hm-workspace-minimap-resize::after,
+:dir(rtl) .hm-workspace-minimap-resize::after {
+    left: auto;
+    right: 5px;
+}
+/* Mirroring the grip's left/right offsets alone leaves both stripes sloping
+   the same way as LTR. Flip the rotation too, otherwise the RTL handle looks
+   like a different glyph even though its corner and cursor are mirrored. */
+[dir="rtl"] .hm-workspace-minimap-resize::before,
+[dir="rtl"] .hm-workspace-minimap-resize::after,
+:dir(rtl) .hm-workspace-minimap-resize::before,
+:dir(rtl) .hm-workspace-minimap-resize::after {
+    transform: rotate(45deg);
+}
 `;
     document.head.appendChild(style);
     styleInjected = true;
@@ -108,6 +159,21 @@ const getWorkspace = () => {
     return (typeof window !== 'undefined' && window.Blockly) ? window.Blockly.getMainWorkspace() : null;
 };
 
+// A running project changes the DOM on every frame (script glow, monitors,
+// say bubbles) without moving a single block. The minimap's workspace change
+// listener and its document-wide MutationObserver would otherwise turn all of
+// that into a full canvas repaint per frame, which is what makes projects feel
+// much slower with the minimap enabled. The VM's own counter excludes monitor
+// threads, so a project idling in "no scripts running" state does not count.
+const isProjectRunning = () => {
+    if (typeof window === 'undefined' || !window.vm || !window.vm.runtime) return false;
+    const runtime = window.vm.runtime;
+    if (typeof runtime._nonMonitorThreadCount === 'number') {
+        return runtime._nonMonitorThreadCount > 0;
+    }
+    return Array.isArray(runtime.threads) && runtime.threads.length > 0;
+};
+
 const cssColor = (name, fallback) => {
     const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     return value || fallback;
@@ -117,15 +183,108 @@ const cssColor = (name, fallback) => {
 // (block_render_svg_vertical.js:1376), so every level would be drawn as wide as
 // the outermost one. The SVG path is still drawn to the block's own rightEdge
 // (`H rightEdge - CORNER_RADIUS`), so recover the real width from it.
-const ownWidth = block => {
+// IMPORTANT: RTL does NOT negate the H commands. block_render_svg_vertical.js
+// keeps the same positive local coordinates and mirrors the whole path with
+// `transform="scale(-1 1)"`. Taking minX in RTL therefore measured the notch,
+// not the block, and made every rectangle ~4px wide.
+const maxPathX = block => {
     const path = block && block.svgPath_;
     const d = path && typeof path.getAttribute === 'function' && path.getAttribute('d');
     if (!d) return NaN;
     const hs = d.match(/H\s*-?\d*\.?\d+/g) || [];
     if (!hs.length) return NaN;
     const maxX = Math.max(...hs.map(s => parseFloat(s.slice(1))));
-    if (!Number.isFinite(maxX)) return NaN;
-    return maxX + 4; // BlockSvg.CORNER_RADIUS = GRID_UNIT = 4
+    return Number.isFinite(maxX) ? maxX : NaN;
+};
+
+const ownWidth = block => {
+    const maxX = maxPathX(block);
+    return Number.isFinite(maxX) ? maxX + 4 : NaN; // BlockSvg.CORNER_RADIUS = GRID_UNIT = 4
+};
+
+// A define hat's top-right vertex sits DEFINE_HAT_CORNER_RADIUS (20px) to the
+// right of the path's last `H` command. `renderDefineBlock_` pushes
+// `H rightSide` *after* adding the trailing name field, then publishes that
+// edge to `inputRows.rightEdge`, but `block.width` was assigned earlier in
+// `renderDrawTop_` from the pre-define right edge and is only raised to
+// `statementEdge + prototypeWidth` (block_render_svg_vertical.js:1279,1376).
+// It therefore stops short of the visible hat vertex whenever the name field
+// widens the block -- in the editor the vertex sits on the workspace's right
+// edge while the minimap's pink bar stopped inside the blue viewport frame.
+// Read the vertex from the path instead.
+const defineWidth = block => {
+    const maxX = maxPathX(block);
+    return Number.isFinite(maxX) ? maxX + DEFINE_HAT_CORNER_RADIUS : NaN;
+};
+
+// Hat blocks (especially procedures_definition with cat-blocks' cat-ear hat)
+// draw above and sometimes left of their transform origin. `block.height` is
+// only the body, so measuring from (0,0) cuts the hat off. Cache the outline
+// extents while the block is attached; getBBox() returns zeros once viewport
+// culling detaches the SVG, so detached blocks reuse the last measured value.
+// Define ("自制积木") hats are special-cased with a FIXED geometry. cat-blocks
+// redraws the hat outline so its cat-ear tips reach -START_HAT_HEIGHT (31px),
+// but the visible hat body's flat top is at -DEFINE_HAT_CORNER_RADIUS (20px).
+// The minimap must draw the latter and ignore the ears. Two things made this
+// unreliable before:
+//   1. `isDefine` was read from window.Blockly.PROCEDURES_DEFINITION_BLOCK_TYPE,
+//      which can be undefined on an early paint (first render / hot reload /
+//      theme switch). In that window the block fell through to getTopOverhang_()
+//      and picked up the 31px ear height; the result was then cached by `d` and
+//      stuck even after Blockly became ready.
+//   2. Measuring via getBBox() mixed the ear tips back in whenever the clamp
+//      did not run.
+// `block.type` is the block's own identity string and is always present, so we
+// use it directly and return constants for define blocks -- no Blockly globals,
+// no getBBox(), no cache. Other hat blocks keep their measured overhang.
+const DEFINE_BLOCK_TYPE = 'procedures_definition';
+const PROTOTYPE_BLOCK_TYPE = 'procedures_prototype';
+const PROTOTYPE_WIDTH_EXTEND = 7; // workspace px; extend the green block's right edge only
+const DEFINE_HAT_CORNER_RADIUS = 20; // BlockSvg.DEFINE_HAT_CORNER_RADIUS = 5 * GRID_UNIT
+const DEFINE_HAT_TOP = DEFINE_HAT_CORNER_RADIUS;
+const boundsCache = typeof WeakMap === 'undefined' ? null : new WeakMap();
+const hatBounds = block => {
+    if (!block) return null;
+    if (block.type === DEFINE_BLOCK_TYPE) {
+        return {left: 0, right: 0, top: -DEFINE_HAT_TOP};
+    }
+    const path = block.svgPath_;
+    const d = path && typeof path.getAttribute === 'function' && path.getAttribute('d');
+    if (!d) return null;
+    const cached = boundsCache && boundsCache.get(block);
+    if (cached && cached.d === d) return cached.bounds;
+    let bounds = null;
+    if (path.isConnected && typeof path.getBBox === 'function') {
+        try {
+            const box = path.getBBox();
+            if (box && Number.isFinite(box.x) && Number.isFinite(box.y)) {
+                // getBBox() is in the path's LOCAL coordinates. RTL mirrors the
+                // path with scale(-1 1), so a negative local x becomes a visual
+                // RIGHT overhang. box.x + box.width is the body width, not an
+                // overhang -- using it here made every RTL hat absurdly wide.
+                bounds = {
+                    left: Math.min(0, box.x),
+                    right: Math.max(0, -box.x),
+                    top: Math.min(0, box.y)
+                };
+            }
+        } catch (e) {
+            // detached/partially rendered path -- fall back to the overhang
+        }
+    }
+    if (!bounds) {
+        let top = 0;
+        try {
+            if (typeof block.getTopOverhang_ === 'function') {
+                top = block.getTopOverhang_() || 0;
+            }
+        } catch (e) {
+            // Blockly not ready -- keep whatever getTopOverhang_ returned
+        }
+        bounds = {left: 0, right: 0, top: -top};
+    }
+    if (boundsCache) boundsCache.set(block, {d, bounds});
+    return bounds;
 };
 
 // A block being dragged lives on the drag surface: moveDuringDrag() only
@@ -209,21 +368,33 @@ const blockRects = workspace => {
             continue; // disposed block still in the list
         }
         if (!xy) continue;
+        // A define block's statement input holds the fixed prototype, not a
+        // user-stacked C body. Cutting a cavity for it leaves a black hole at
+        // the right end wherever the prototype's own rect does not reach, so
+        // define blocks are painted as one solid rectangle instead.
+        const isDefine = block.type === DEFINE_BLOCK_TYPE;
+        // Blockly stores RTL blocks with getRelativeToSurfaceXY() at their
+        // top-RIGHT corner; their path and connection offsets are negative.
+        // Per-block RTL beats a document-level guess: it is the same flag the
+        // renderer used to draw the block in the first place.
+        const rtl = block.RTL === true;
         // Statement (C-shaped) blocks need their inner gap left empty, otherwise
         // a filled rectangle hides the blocks nested inside them. Renderer
         // offsets are in workspace units: the connection sits at the notch start
-        // (statementEdge + NOTCH_WIDTH), so the cavity's left edge is
-        // `offset.x - NOTCH_WIDTH` (= statementEdge). Adding to offset.x would
-        // make the left spine ~3x too wide and squeeze the cavity into the middle.
+        // (statementEdge + NOTCH_WIDTH) on either side, so the distance from the
+        // body edge to the cavity is `abs(offset.x) - NOTCH_WIDTH`. Adding to
+        // offset.x would make the spine ~3x too wide and squeeze the cavity into
+        // the middle (and in RTL it would be negative).
         const statementTops = [];
-        let statementLeft = 0;
-        if (Array.isArray(block.inputList)) {
+        let statementDistance = 0;
+        if (!isDefine && Array.isArray(block.inputList)) {
             block.inputList.forEach(input => {
                 if (!input || input.type !== 3 || !input.connection) return; // 3 = NEXT_STATEMENT
                 const offset = input.connection.offsetInBlock_;
                 if (!offset || !Number.isFinite(offset.y)) return;
                 statementTops.push(offset.y);
-                statementLeft = Math.max(statementLeft, Math.max(0, (offset.x || 0) - 32)); // NOTCH_WIDTH = 8 * GRID_UNIT = 32
+                statementDistance = Math.max(statementDistance,
+                    Math.max(0, Math.abs(offset.x || 0) - 32)); // NOTCH_WIDTH = 8 * GRID_UNIT = 32
             });
         }
         statementTops.sort((a, b) => a - b);
@@ -234,17 +405,40 @@ const blockRects = workspace => {
         // dome too.
         const notch = block.nextConnection ? 8 : 0;
         const bodyHeight = Math.max(0, block.height - notch);
-        const realWidth = ownWidth(block);
+        const hat = hatBounds(block);
+        const leftOverhang = hat ? Math.max(0, -hat.left) : 0;
+        const rightOverhang = hat ? Math.max(0, hat.right) : 0;
+        const topOverhang = hat ? Math.max(0, -hat.top) : 0;
+        const pathWidth = isDefine ? defineWidth(block) : ownWidth(block);
+        // Keep the larger of the two: block.width can include a connected
+        // stack's width (block_render_svg_vertical.js:1376), while the path
+        // vertex is the only source that includes the trailing name field.
+        const realWidth = isDefine && Number.isFinite(pathWidth) ?
+            Math.max(block.width, pathWidth) :
+            (Number.isFinite(pathWidth) ? pathWidth : block.width);
+        // The green prototype block's visible far edge extends a little past
+        // the path-derived width. Extend only that edge (keep the connection
+        // edge where the offset put it) so the minimap matches the editor:
+        // right edge in LTR, left edge in RTL.
+        const prototypeExtend = block.type === PROTOTYPE_BLOCK_TYPE ? PROTOTYPE_WIDTH_EXTEND : 0;
+        const ownWidthPx = (Number.isFinite(realWidth) ? realWidth : block.width) + prototypeExtend;
         result.push({
             block,
             z: zOf(block, index),
-            left: xy.x,
-            top: xy.y,
-            width: Number.isFinite(realWidth) ? realWidth : block.width,
+            rtl,
+            // LTR: xy is the top-left corner, so the block grows right and a
+            // hat may bulge left. RTL: xy is the top-right corner, so the block
+            // grows left and a hat may bulge right.
+            left: rtl ? xy.x - ownWidthPx : xy.x - leftOverhang,
+            top: xy.y - topOverhang,
+            width: ownWidthPx + (rtl ? rightOverhang : leftOverhang),
             bodyHeight,
-            height: bodyHeight,
+            height: bodyHeight + topOverhang,
+            leftOverhang,
+            rightOverhang,
+            topOverhang,
             statementTops,
-            statementLeft
+            statementDistance
         });
     }
     return result;
@@ -295,6 +489,78 @@ const decorationRects = workspace => {
     return result;
 };
 
+// Bookmarks live in the editing target's comments (the bookmark addon writes
+// JSON there), not in the Blockly workspace, so they do not arrive as Blockly
+// events. The 150ms refresh in initWorkspaceMinimap re-reads them on every
+// paint, which also covers edits made in the bookmark modal.
+const BOOKMARK_MAGIC = ' // _bookmark_';
+
+const bookmarkPoints = workspace => {
+    const vm = typeof window === 'undefined' ? null : window.vm;
+    const target = vm && vm.runtime && typeof vm.runtime.getEditingTarget === 'function' ?
+        vm.runtime.getEditingTarget() : null;
+    if (!target || !target.comments) return [];
+    let comment = null;
+    for (const candidate of Object.values(target.comments)) {
+        if (candidate && typeof candidate.text === 'string' && candidate.text.includes(BOOKMARK_MAGIC)) {
+            comment = candidate;
+            break;
+        }
+    }
+    if (!comment) return [];
+    const line = comment.text.split('\n').find(text => text.endsWith(BOOKMARK_MAGIC));
+    if (!line) return [];
+    let bookmarks;
+    try {
+        bookmarks = JSON.parse(line.slice(0, -BOOKMARK_MAGIC.length));
+    } catch (e) {
+        return [];
+    }
+    if (!Array.isArray(bookmarks)) return [];
+    const result = [];
+    bookmarks.forEach((bookmark, index) => {
+        if (!bookmark || typeof bookmark !== 'object') return;
+        let xy = null;
+        let onBlock = false;
+        if (bookmark.blockId && typeof workspace.getBlockById === 'function') {
+            let block = null;
+            try {
+                block = workspace.getBlockById(bookmark.blockId);
+            } catch (e) {
+                block = null;
+            }
+            if (block) {
+                try {
+                    xy = blockTopLeft(block);
+                    onBlock = true;
+                } catch (e) {
+                    xy = null; // disposed block still referenced by the bookmark
+                }
+            }
+        }
+        if (!xy && bookmark.state) {
+            // The bookmark stores the viewport's top-left in *screen* pixels;
+            // viewportBox() converts viewLeft/viewTop the same way.
+            const scale = Number.isFinite(bookmark.state.scale) && bookmark.state.scale > 0 ?
+                bookmark.state.scale : 1;
+            if (Number.isFinite(bookmark.state.viewLeft) && Number.isFinite(bookmark.state.viewTop)) {
+                xy = {
+                    x: bookmark.state.viewLeft / scale,
+                    y: bookmark.state.viewTop / scale
+                };
+            }
+        }
+        if (!xy || !Number.isFinite(xy.x) || !Number.isFinite(xy.y)) return;
+        result.push({
+            x: xy.x,
+            y: xy.y,
+            onBlock,
+            label: bookmark.name || `${hmMessage(BOOKMARK_MESSAGE)} ${index + 1}`
+        });
+    });
+    return result;
+};
+
 // The drawn area must contain BOTH the blocks and the viewport. Otherwise a
 // viewport wider than the content would spill outside the minimap and could not
 // be dragged at all: fitting the union scales the whole map down until the
@@ -309,17 +575,54 @@ const unionBoxes = (a, b) => {
     return {x: left, y: top, width: right - left, height: bottom - top};
 };
 
-// The flyout lives on the left of injectionDiv. When the minimap grows (its
-// right/bottom corner is pinned, so it grows leftwards) it must stop short of
-// the flyout. Return the widest the canvas can be without overlapping it.
+// The GUI sets dir on a nested container (render-interface's .container and
+// gui's pageWrapper), NOT on <html>/<body>. Checking only those two nodes made
+// the JS side think the editor was LTR: the RTL resize handle was drawn on the
+// right by CSS but interpreted as an LTR top-left handle (drag right => shrink),
+// and the flyout clearance used the LTR formula and clamped the map to its
+// minimum width. Ask Blockly first (it owns the geometry), then walk up from
+// the actual workspace nodes so CSS-only direction changes are covered too.
+const isRtl = workspace => {
+    if (typeof document === 'undefined') return false;
+    const ws = workspace || getWorkspace();
+    if (ws && typeof ws.RTL === 'boolean') return ws.RTL;
+    const nodes = [document.documentElement, document.body];
+    if (ws) {
+        try {
+            if (typeof ws.getInjectionDiv === 'function') nodes.push(ws.getInjectionDiv());
+            if (typeof ws.getCanvas === 'function') nodes.push(ws.getCanvas());
+        } catch (e) {
+            // disposed workspace -- fall back to the document nodes
+        }
+    }
+    for (const node of nodes) {
+        if (!node) continue;
+        if (node.dir && node.dir.toLowerCase() === 'rtl') return true;
+        if (typeof node.closest === 'function' && node.closest('[dir="rtl"]')) return true;
+        if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+            try {
+                if (window.getComputedStyle(node).direction === 'rtl') return true;
+            } catch (e) {
+                // ignore detached nodes
+            }
+        }
+    }
+    return false;
+};
+
+// The flyout lives on the outer side of injectionDiv (left in LTR, right in
+// RTL). The minimap is pinned to the opposite corner, so growing it moves
+// towards the flyout. Return the widest canvas that does not overlap it.
 const maxWidthBesideFlyout = el => {
     const flyout = document.querySelector('.blocklyFlyout');
     if (flyout) {
         const rect = flyout.getBoundingClientRect();
         // A hidden flyout (hide-flyout addon) has a zero-sized rect.
         if (rect.width > 0 && rect.height > 0 && el.parentNode) {
-            const hostRight = el.parentNode.getBoundingClientRect().right;
-            const available = hostRight - OUTER_RIGHT - rect.right - FLYOUT_GAP;
+            const hostRect = el.parentNode.getBoundingClientRect();
+            const available = isRtl() ?
+                rect.left - FLYOUT_GAP - (hostRect.left + OUTER_LEFT) :
+                hostRect.right - OUTER_RIGHT - rect.right - FLYOUT_GAP;
             return Math.max(MIN_WIDTH, available);
         }
     }
@@ -373,6 +676,11 @@ const viewportBox = (workspace, metrics) => {
     };
 };
 
+const layoutPoint = (layout, x, y) => [
+    layout.offsetX + (x - layout.box.x) * layout.scale,
+    layout.offsetY + (y - layout.box.y) * layout.scale
+];
+
 const paint = (el, workspace, layout) => {
     const canvas = el.querySelector('canvas');
     if (!canvas || !workspace || !el._viewBox) return;
@@ -392,10 +700,7 @@ const paint = (el, workspace, layout) => {
     ctx.fillStyle = surface;
     ctx.fillRect(0, 0, pixelWidth, pixelHeight);
 
-    const px = (x, y) => [
-        layout.offsetX + (x - layout.box.x) * layout.scale,
-        layout.offsetY + (y - layout.box.y) * layout.scale
-    ];
+    const px = (x, y) => layoutPoint(layout, x, y);
 
     const neutralColour = cssColor('--ui-black-transparent', '#d9d9d9');
     const decorations = decorationRects(workspace);
@@ -412,7 +717,8 @@ const paint = (el, workspace, layout) => {
     // Paint in editor z-order: later DOM siblings are drawn later and cover
     // earlier ones, matching bringToFront in the main workspace.
     const rects = blockRects(workspace).sort((a, b) => a.z - b.z);
-    rects.forEach(({block, left, top, width, height, bodyHeight, statementTops, statementLeft}) => {
+    rects.forEach(({block, left, top, width, height, bodyHeight, statementTops, statementDistance,
+        rtl = false, leftOverhang = 0, rightOverhang = 0, topOverhang = 0}) => {
         if (!Number.isFinite(left) || !(width > 0) || !(height > 0)) return;
         let colour = neutralColour;
         if (typeof block.getColour === 'function') {
@@ -430,17 +736,44 @@ const paint = (el, workspace, layout) => {
         }
         // Draw the C as ONE path (spine + header + divider/footer rows) and fill
         // it once. Separate fillRect calls leave an anti-aliased seam along the
-        // shared edge, which shows up as a dark border next to the left spine.
-        // The statement interior stays empty so nested blocks remain visible.
-        const innerX = x + Math.min(w, statementLeft * layout.scale);
+        // shared edge. The statement interior stays empty so nested blocks
+        // remain visible. statementTops are relative to the block body; hat
+        // overhang sits above it, so shift the C rows down while the spine still
+        // spans the full (hat-inclusive) height. RTL mirrors the whole shape:
+        // the spine is on the RIGHT and every bar grows leftwards from it.
+        const topPx = topOverhang * layout.scale;
+        const bodyY = y + topPx;
+        if (rtl) {
+            const bodyRight = x + w - rightOverhang * layout.scale;
+            const bodyWidth = Math.max(1, bodyRight - x);
+            const innerX = Math.max(x, bodyRight - Math.min(bodyWidth, statementDistance * layout.scale));
+            const barWidth = Math.max(1, innerX - x);
+            ctx.beginPath();
+            ctx.rect(innerX, y, Math.max(1, x + w - innerX), h);
+            if (topPx > 0) ctx.rect(x, y, barWidth, Math.max(1, topPx));
+            ctx.rect(x, bodyY, barWidth, Math.max(1, statementTops[0] * layout.scale));
+            statementTops.forEach((sy, i) => {
+                const end = i + 1 < statementTops.length ? statementTops[i + 1] : bodyHeight;
+                const barTop = bodyY + (end - 32) * layout.scale;
+                const barBottom = bodyY + end * layout.scale;
+                ctx.rect(x, barTop, barWidth, Math.max(1, barBottom - barTop));
+            });
+            ctx.fill();
+            return;
+        }
+        const leftPx = leftOverhang * layout.scale;
+        const bodyX = x + leftPx;
+        const bodyW = Math.max(1, w - leftPx);
+        const innerX = bodyX + Math.min(bodyW, statementDistance * layout.scale);
         const barWidth = Math.max(1, x + w - innerX);
         ctx.beginPath();
         ctx.rect(x, y, Math.max(1, innerX - x), h);
-        ctx.rect(innerX, y, barWidth, Math.max(1, statementTops[0] * layout.scale));
+        if (topPx > 0) ctx.rect(innerX, y, barWidth, Math.max(1, topPx));
+        ctx.rect(innerX, bodyY, barWidth, Math.max(1, statementTops[0] * layout.scale));
         statementTops.forEach((sy, i) => {
             const end = i + 1 < statementTops.length ? statementTops[i + 1] : bodyHeight;
-            const barTop = y + (end - 32) * layout.scale;
-            const barBottom = y + end * layout.scale;
+            const barTop = bodyY + (end - 32) * layout.scale;
+            const barBottom = bodyY + end * layout.scale;
             ctx.rect(innerX, barTop, barWidth, Math.max(1, barBottom - barTop));
         });
         ctx.fill();
@@ -470,6 +803,31 @@ const paint = (el, workspace, layout) => {
     ctx.strokeStyle = cssColor('--ui-black-transparent', '#575e75');
     ctx.lineWidth = 1.5;
     ctx.strokeRect(vx + 0.5, vy + 0.5, viewWidth, viewHeight);
+
+    // Bookmarks sit above everything else: a dot for ones pinned to a block,
+    // a diamond for ones that remember a workspace viewport.
+    const bookmarks = el._bookmarks || [];
+    if (bookmarks.length) {
+        const accent = cssColor('--looks-secondary', '#855cd6');
+        bookmarks.forEach(({x, y, onBlock}) => {
+            const [bx, by] = px(x, y);
+            ctx.beginPath();
+            if (onBlock) {
+                ctx.arc(bx, by, 3.5, 0, Math.PI * 2);
+            } else {
+                ctx.moveTo(bx, by - 4.5);
+                ctx.lineTo(bx + 4.5, by);
+                ctx.lineTo(bx, by + 4.5);
+                ctx.lineTo(bx - 4.5, by);
+                ctx.closePath();
+            }
+            ctx.fillStyle = accent;
+            ctx.fill();
+            ctx.strokeStyle = surface;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        });
+    }
 };
 
 // Exponential ease towards the latest layout. ~110ms to cover 99.9% of the
@@ -503,9 +861,29 @@ const stepLayout = (el, workspace) => {
     if (!done) el._layoutRaf = requestAnimationFrame(() => stepLayout(el, workspace));
 };
 
-const draw = (el, workspace) => {
+// The minimap is a DOM island outside React. Re-read the strings on each paint
+// so switching the editor language updates the handle's tooltip/aria label too.
+const refreshLabels = el => {
+    const handle = el.querySelector('.hm-workspace-minimap-resize');
+    if (!handle) return;
+    const aria = hmMessage(RESIZE_ARIA_MESSAGE);
+    if (handle.getAttribute('aria-label') !== aria) handle.setAttribute('aria-label', aria);
+    const title = hmMessage(RESIZE_TITLE_MESSAGE);
+    if (handle.title !== title) handle.title = title;
+};
+
+const draw = (el, workspace, force) => {
     if (!workspace) return;
+    // Automatic redraws are suspended while a project runs: nothing in a
+    // running project can move a block, so the map stays valid. Direct user
+    // interaction passes force=true and still repaints immediately.
+    if (!force && isProjectRunning()) {
+        el._needsRedraw = true;
+        return;
+    }
+    el._needsRedraw = false;
     fitBesideFlyout(el);
+    refreshLabels(el);
     const metrics = workspace.getMetrics ? workspace.getMetrics() : {};
     const view = viewportBox(workspace, metrics);
     el._viewBox = view;
@@ -519,9 +897,16 @@ const draw = (el, workspace) => {
     // Freeze the layout until the drop settles; the frame still follows scroll
     // via _viewBox.
     const dragging = typeof workspace.isDragging === 'function' && workspace.isDragging();
+    el._bookmarks = bookmarkPoints(workspace);
+    let contentBox = workspace.getBlocksBoundingBox ? workspace.getBlocksBoundingBox() : null;
+    // A bookmark can sit far outside the current content. Include it in the
+    // fitted box so its marker stays inside the canvas instead of being clipped.
+    el._bookmarks.forEach(({x, y}) => {
+        contentBox = unionBoxes(contentBox, {x: x - 40, y: y - 40, width: 80, height: 80});
+    });
     const target = (dragging && el._layout) ? el._layout : layoutFor(
         workspace,
-        unionBoxes(workspace.getBlocksBoundingBox ? workspace.getBlocksBoundingBox() : null, view),
+        unionBoxes(contentBox, view),
         view, pixelWidth, pixelHeight
     );
     if (!el._layout) {
@@ -664,13 +1049,25 @@ const restoreWrappers = el => {
 const wrapWorkspace = (el, workspace) => {
     if (el._wrapped && el._wrapped.workspace === workspace) return;
     restoreWrappers(el);
-    const schedule = () => {
-        if (el._scheduled) return;
+    const schedule = force => {
+        // Skip the rAF entirely during a run unless the caller is the user
+        // (scrollbar / viewport drag / resize handle).
+        if (!force && isProjectRunning()) {
+            if (el._wrapped && el._wrapped.workspace === workspace) el._needsRedraw = true;
+            return;
+        }
+        if (el._scheduled) {
+            if (force) el._forceScheduled = true;
+            return;
+        }
         el._scheduled = true;
+        el._forceScheduled = !!force;
         requestAnimationFrame(() => {
+            const forced = el._forceScheduled;
             el._scheduled = false;
+            el._forceScheduled = false;
             if (el.isConnected && el._wrapped && el._wrapped.workspace === workspace) {
-                draw(el, workspace);
+                draw(el, workspace, forced);
             }
         });
     };
@@ -680,12 +1077,12 @@ const wrapWorkspace = (el, workspace) => {
     const originalSetMetrics = workspace.setMetrics;
     workspace.scroll = function (...args) {
         const result = originalScroll.apply(this, args);
-        schedule();
+        schedule(true);
         return result;
     };
     workspace.setScale = function (...args) {
         const result = originalSetScale.apply(this, args);
-        schedule();
+        schedule(true);
         return result;
     };
     // Every pan — dragging the scrollbar, wheel scrolling, scrollCenter(), and
@@ -697,7 +1094,9 @@ const wrapWorkspace = (el, workspace) => {
     if (scrollbar && typeof originalScrollbarSet === 'function') {
         scrollbar.set = function (...args) {
             const result = originalScrollbarSet.apply(this, args);
-            schedule();
+            // The viewport frame must follow pans even mid-run; these are
+            // user-driven calls, not per-frame VM churn.
+            schedule(true);
             return result;
         };
     }
@@ -716,20 +1115,23 @@ const wrapWorkspace = (el, workspace) => {
     if (dragSurface && typeof originalTranslateSurface === 'function') {
         dragSurface.translateSurface = function (...args) {
             const result = originalTranslateSurface.apply(this, args);
-            schedule();
+            schedule(true);
             return result;
         };
     }
     const onChange = event => {
         if (!event || typeof event.type !== 'string') return;
         // Any workspace event can change the drawn area; the extra draws are
-        // coalesced into one rAF, and getBlocksBoundingBox() is cached.
+        // coalesced into one rAF, and getBlocksBoundingBox() is cached. The
+        // schedule itself drops these while a project is running.
         schedule();
     };
     workspace.addChangeListener(onChange);
     let observer = null;
     if (typeof ResizeObserver === 'function' && workspace.getInjectionDiv) {
         observer = new ResizeObserver(schedule);
+        // ResizeObserver also fires on per-frame DOM churn in some editors;
+        // schedule() drops those while a project runs.
         observer.observe(workspace.getInjectionDiv());
     }
     el._wrapped = {
@@ -738,7 +1140,7 @@ const wrapWorkspace = (el, workspace) => {
         dragSurface, translateSurface: originalTranslateSurface,
         onChange, observer
     };
-    schedule();
+    schedule(true); // first paint must happen even if the project is already running
 };
 
 let mounted = null;
@@ -778,8 +1180,8 @@ const mount = () => {
     el.appendChild(canvas);
     const resizeHandle = document.createElement('div');
     resizeHandle.className = 'hm-workspace-minimap-resize';
-    resizeHandle.setAttribute('aria-label', 'Resize minimap');
-    resizeHandle.title = 'Drag to resize';
+    resizeHandle.setAttribute('aria-label', hmMessage(RESIZE_ARIA_MESSAGE));
+    resizeHandle.title = hmMessage(RESIZE_TITLE_MESSAGE);
     el.appendChild(resizeHandle);
     let drag = null;
     const dragTo = point => {
@@ -818,6 +1220,14 @@ const mount = () => {
             return;
         }
         canvas.style.cursor = 'grab';
+        const rect = canvas.getBoundingClientRect();
+        const hoverX = event.clientX - rect.left;
+        const hoverY = event.clientY - rect.top;
+        const near = (el._bookmarks || []).find(bookmark => {
+            const [mx, my] = layoutPoint(el._layout, bookmark.x, bookmark.y);
+            return Math.abs(mx - hoverX) <= 6 && Math.abs(my - hoverY) <= 6;
+        });
+        canvas.title = near ? near.label : '';
     });
     const endDrag = event => {
         if (!drag || drag.pointerId !== event.pointerId) return;
@@ -847,18 +1257,19 @@ const mount = () => {
         const onMove = ev => {
             const dx = ev.clientX - start.x;
             const dy = ev.clientY - start.y;
-            // Handle is at the top-left and right/bottom stay pinned, so
-            // dragging right/down shrinks the map. Follow whichever axis the
-            // pointer moved further on, expressed as a width, so the locked
-            // ratio still tracks the drag on both axes.
-            const fromX = start.width - dx;
+            // The handle is on the outer top corner and the opposite/bottom
+            // edges stay pinned: dragging inwards shrinks the map. In RTL the
+            // handle is top-right, so dragging left (negative dx) shrinks it.
+            // Follow whichever axis moved further on, expressed as a width,
+            // so the locked ratio still tracks the drag on both axes.
+            const fromX = isRtl() ? start.width + dx : start.width - dx;
             const fromY = (start.height - dy) * aspect;
             const wanted = Math.abs(fromX - start.width) >= Math.abs(fromY - start.width) ? fromX : fromY;
             el._width = Math.max(minWidth, Math.min(maxWidth, wanted));
             el._height = el._width / aspect;
             canvas.style.width = `${el._width}px`;
             canvas.style.height = `${el._height}px`;
-            draw(el, workspace);
+            draw(el, workspace, true);
         };
         const onUp = ev => {
             window.removeEventListener('pointermove', onMove);
@@ -884,7 +1295,9 @@ const initWorkspaceMinimap = () => {
     if (typeof document === 'undefined' || initialized) return;
     initialized = true;
     const tryMount = () => {
-        if (scheduled) return;
+        // This observer watches the whole document; a running project fires it
+        // constantly. Nothing it detects can be acted on until the run ends.
+        if (scheduled || isProjectRunning()) return;
         scheduled = true;
         requestAnimationFrame(() => {
             scheduled = false;
