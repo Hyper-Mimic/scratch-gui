@@ -21,6 +21,12 @@ import {setHighQualityPenState} from '../reducers/tw';
 
 const colorPickerRadius = 20;
 const dragThreshold = 3; // Same as the block drag threshold
+// Keep at least 2x the native stage resolution in the WebGL backing store.
+// On the small project-page stage (or a browser zoom below 100%) one backing
+// store pixel per screen pixel makes the costume text soft; oversampling here
+// and letting the browser downsample keeps it legible without changing the
+// canvas' CSS size or any pointer coordinates.
+const MIN_BACKING_STORE_SCALE = 2;
 
 class Stage extends React.Component {
     constructor (props) {
@@ -39,12 +45,18 @@ class Stage extends React.Component {
             'onWheel',
             'onContextMenu',
             'updateRect',
+            'syncRendererSize',
+            'onDprChange',
             'questionListener',
             'setDragCanvas',
             'clearDragCanvas',
             'drawDragCanvas',
             'positionDragCanvas'
         ]);
+        this.rendererSize = null;
+        this.rendererSizeSettled = false;
+        this.canvasResizeObserver = null;
+        this.dprMediaQuery = null;
         this.state = {
             mouseDownTimeoutId: null,
             mouseDownPosition: null,
@@ -89,13 +101,27 @@ class Stage extends React.Component {
     componentDidMount () {
         this.attachRectEvents();
         this.attachMouseEvents(this.canvas);
+        // onMouseMove is on `document` and can fire before the first rAF of
+        // syncRendererSize; seed the rect synchronously so it never reads
+        // `this.rect.left` while the rect is still undefined.
         this.updateRect();
-        this.renderer.resize(this.rect.width, this.rect.height);
+        this.syncRendererSize();
+        // resize-stage applies its default layout asynchronously (and writes
+        // CSS zoom straight to the DOM), so neither mount nor hm-layout-resized
+        // is guaranteed to see the final canvas box. Watch the canvas itself:
+        // whenever the displayed size changes, rebuild the WebGL backing store
+        // at that size instead of stretching the small-stage bitmap.
+        if (typeof ResizeObserver !== 'undefined') {
+            this.canvasResizeObserver = new ResizeObserver(() => this.syncRendererSize());
+            this.canvasResizeObserver.observe(this.canvas);
+        }
+        this.watchDevicePixelRatio();
         this.props.vm.runtime.addListener('QUESTION', this.questionListener);
     }
     shouldComponentUpdate (nextProps, nextState) {
         return this.props.stageSize !== nextProps.stageSize ||
             this.props.isColorPicking !== nextProps.isColorPicking ||
+            this.props.isPlayerOnly !== nextProps.isPlayerOnly ||
             this.state.colorInfo !== nextState.colorInfo ||
             this.props.isFullScreen !== nextProps.isFullScreen ||
             this.props.isWindowFullScreen !== nextProps.isWindowFullScreen ||
@@ -111,12 +137,20 @@ class Stage extends React.Component {
         } else if (!this.props.isColorPicking && prevProps.isColorPicking) {
             this.stopColorPickingLoop();
         }
-        this.updateRect();
-        this.renderer.resize(this.rect.width, this.rect.height);
+        this.syncRendererSize();
     }
     componentWillUnmount () {
+        if (this.rendererResizeFrame) {
+            cancelAnimationFrame(this.rendererResizeFrame);
+            this.rendererResizeFrame = 0;
+        }
         this.detachMouseEvents(this.canvas);
         this.detachRectEvents();
+        if (this.canvasResizeObserver) {
+            this.canvasResizeObserver.disconnect();
+            this.canvasResizeObserver = null;
+        }
+        this.unwatchDevicePixelRatio();
         this.stopColorPickingLoop();
         this.props.vm.runtime.removeListener('QUESTION', this.questionListener);
     }
@@ -161,26 +195,110 @@ class Stage extends React.Component {
         canvas.removeEventListener('contextmenu', this.onContextMenu);
     }
     attachRectEvents () {
-        window.addEventListener('resize', this.updateRect);
+        // Browser zoom changes devicePixelRatio without changing the canvas'
+        // layout size, so ResizeObserver stays quiet. Re-run the renderer size
+        // here as well: otherwise the backing store keeps the old zoom's
+        // resolution and the browser stretches it, which is exactly the
+        // "only one zoom level is blurry" case.
+        window.addEventListener('resize', this.syncRendererSize);
         window.addEventListener('scroll', this.updateRect);
+        // The stage column zoom is written straight to the DOM by resize-stage,
+        // so React's componentDidUpdate never sees it. Without this the WebGL
+        // backing store stays at the pre-zoom size and the browser stretches
+        // the bitmap -- sprites and pen marks look soft once zoomed in.
+        document.addEventListener('hm-layout-resized', this.syncRendererSize);
     }
     detachRectEvents () {
-        window.removeEventListener('resize', this.updateRect);
+        window.removeEventListener('resize', this.syncRendererSize);
         window.removeEventListener('scroll', this.updateRect);
+        document.removeEventListener('hm-layout-resized', this.syncRendererSize);
+    }
+    // A monitor with a different scale factor changes devicePixelRatio with no
+    // window resize at all. matchMedia is the only reliable notification for
+    // that; re-arm it every time it fires so the query tracks the new ratio.
+    watchDevicePixelRatio () {
+        this.unwatchDevicePixelRatio();
+        if (typeof window.matchMedia !== 'function') return;
+        this.dprMediaQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+        if (this.dprMediaQuery.addEventListener) {
+            this.dprMediaQuery.addEventListener('change', this.onDprChange);
+        } else if (this.dprMediaQuery.addListener) {
+            this.dprMediaQuery.addListener(this.onDprChange);
+        }
+    }
+    unwatchDevicePixelRatio () {
+        if (!this.dprMediaQuery) return;
+        if (this.dprMediaQuery.removeEventListener) {
+            this.dprMediaQuery.removeEventListener('change', this.onDprChange);
+        } else if (this.dprMediaQuery.removeListener) {
+            this.dprMediaQuery.removeListener(this.onDprChange);
+        }
+        this.dprMediaQuery = null;
+    }
+    onDprChange () {
+        this.watchDevicePixelRatio();
+        this.syncRendererSize();
+    }
+    /**
+     * Re-measure the (possibly zoomed) canvas box and give scratch-render the
+     * new on-screen size so it can resize its backing store. Deferred to rAF:
+     * resize-stage dispatches hm-layout-resized synchronously right after it
+     * writes zoom/width, and reading the rect there would force a synchronous
+     * layout on every pointermove of a column drag.
+     */
+    syncRendererSize () {
+        if (this.rendererResizeFrame) return;
+        this.rendererResizeFrame = requestAnimationFrame(() => {
+            this.rendererResizeFrame = 0;
+            if (!this.canvas || !this.renderer || !this.canvas.isConnected) return;
+            this.updateRect();
+            let width = this.rect.width;
+            let height = this.rect.height;
+            // scratch-render multiplies the size it receives by DPR. Convert
+            // the native-size floor back into the logical units it expects so
+            // the backing store never drops below 2x native resolution.
+            const pixelRatio = window.devicePixelRatio || 1;
+            try {
+                const native = this.renderer.getNativeSize && this.renderer.getNativeSize();
+                if (native && native[0] > 0 && native[1] > 0) {
+                    width = Math.max(width, native[0] * MIN_BACKING_STORE_SCALE / pixelRatio);
+                    height = Math.max(height, native[1] * MIN_BACKING_STORE_SCALE / pixelRatio);
+                }
+            } catch (e) {
+                // renderer not fully attached yet -- use the measured size
+            }
+            if (width > 0 && height > 0) this.renderer.resize(width, height);
+            // resize-stage mounts its handle asynchronously and only then stamps
+            // the default zoom. On a cold load that can land after our first
+            // frame, so re-measure once more after the layout has settled.
+            if (!this.rendererSizeSettled) {
+                this.rendererSizeSettled = true;
+                this.syncRendererSize();
+            }
+        });
     }
     updateRect () {
         this.rect = this.canvas.getBoundingClientRect();
+        // Read the renderer's client size together with the rect. Reading
+        // clientWidth/clientHeight from every mousemove forces a synchronous
+        // layout while the stage column is dragged (the drag writes flex-basis
+        // and zoom just before the pointer event arrives). The window resize
+        // events the drag already sends keep this cache current.
+        this.rendererSize = {
+            width: this.canvas.clientWidth,
+            height: this.canvas.clientHeight
+        };
     }
     /**
      * Mouse positions from DOM events are screen pixels relative to the stage.
      * scratch-render's picking/extraction APIs work in the canvas' client
      * coordinates, which stop being the same once the stage column zoom scales
-     * the canvas. Go through clientWidth/clientHeight so picking stays under the
-     * cursor at any zoom.
+     * the canvas. Use the client size cached with the rect so picking stays
+     * under the cursor without reading layout on every pointer event.
      */
     getRendererPosition (x, y) {
-        const width = this.canvas.clientWidth || this.rect.width || 1;
-        const height = this.canvas.clientHeight || this.rect.height || 1;
+        const width = (this.rendererSize && this.rendererSize.width) || this.rect.width || 1;
+        const height = (this.rendererSize && this.rendererSize.height) || this.rect.height || 1;
         return [
             x * (width / (this.rect.width || 1)),
             y * (height / (this.rect.height || 1))
@@ -235,6 +353,9 @@ class Stage extends React.Component {
         this.props.vm.setEditingTarget(targetId);
     }
     onMouseMove (e) {
+        // Defensive: a document-level mousemove can arrive before mount has
+        // measured the canvas (or after a remount replaced the rect).
+        if (!this.rect) this.updateRect();
         const {x, y} = getEventXY(e);
         const mousePosition = [x - this.rect.left, y - this.rect.top];
         const rendererPosition = this.getRendererXY(x, y);

@@ -187,11 +187,6 @@ const scheduleWindowResize = () => {
 
 const getColumn = () => document.querySelector(COLUMN_SELECTOR);
 
-const getStageArea = () => {
-    const column = getColumn();
-    return column ? column.querySelector(STAGE_AREA_SELECTOR) : null;
-};
-
 const getStageWrapper = () => {
     const column = getColumn();
     return column ? column.querySelector(STAGE_WRAPPER_SELECTOR) : null;
@@ -467,36 +462,47 @@ const clampWidth = requested => {
     return Math.max(min, Math.min(max, requested));
 };
 
+// A drag writes the zoom/flex-basis first, so measuring the stage box inside
+// the pointer handler forces a synchronous layout on every move. Write the
+// width the drag already knows instead, and take the exact measurement once
+// per frame after the browser has laid the new geometry out.
+let headerWidthFrame = 0;
+
+const scheduleHeaderWidthSync = () => {
+    if (!dragState || headerWidthFrame) return;
+    headerWidthFrame = window.requestAnimationFrame(() => {
+        headerWidthFrame = 0;
+        if (!dragState || !inCharge) return;
+        const box = getStageBox();
+        if (box) setHeaderWidth(box.getBoundingClientRect().width);
+    });
+};
+
+const setHeaderWidth = width => {
+    if (!width) return;
+    const column = getColumn();
+    const header = column && column.querySelector(HEADER_SELECTOR);
+    if (header) header.style.width = `${Math.round(width)}px`;
+};
+
 /**
  * Pin the stage menu to the stage's rendered width. The menu is an overlay outside the zoomed
  * element, so nothing makes it follow the stage by itself; writing its width here keeps the
  * controls on the stage's edges instead of on the column's (they differ by the column padding and
  * by whatever rounding the zoom introduces).
- * @param {number} [renderedWidth] the width the stage should paint at; it is re-measured off the
- *     live box while a drag is running, where the requested width is only an estimate
+ * @param {number} [renderedWidth] the width the stage should paint at; during a drag the exact
+ *     box is measured once per frame in the rAF scheduled below instead of in the pointer handler
  */
 const syncHeaderWidth = renderedWidth => {
     if (!inCharge) return;
-    const column = getColumn();
-    if (!column) return;
-    const header = column.querySelector(HEADER_SELECTOR);
-    if (!header) return;
     let width = renderedWidth;
-    // Mid-gesture the number passed in is only what the drag *asked* for. The column can end up
-    // wider than that -- its contents floor it, and the compact editor adds a few pixels of its
-    // own -- so the bar was pinned a little inside the stage for the length of the drag, and the
-    // spacing it keeps on its sides only came back when the release re-measured it. Read the box
-    // the stage actually paints instead. That forces a layout, but only while the pointer moves,
-    // and it is the same layout the frame would have done a moment later anyway.
-    if (width == null || dragState) {
+    if (width == null) {
         const box = getStageBox();
-        if (box) width = box.getBoundingClientRect().width;
-        else if (width == null) return;
+        if (!box) return;
+        width = box.getBoundingClientRect().width;
     }
-    // Rounded: a fractional bar width puts every button inside it on a half pixel, and the browser
-    // then rounds each icon's edges independently -- which shows up as an icon 1px off centre.
-    width = Math.round(width);
-    if (width) header.style.width = `${width}px`;
+    setHeaderWidth(width);
+    if (renderedWidth != null) scheduleHeaderWidthSync();
 };
 
 const clearHeaderWidth = () => {
@@ -896,6 +902,10 @@ const onHandleMouseUp = () => {
         cancelAnimationFrame(dragResyncFrame);
         dragResyncFrame = 0;
     }
+    if (headerWidthFrame) {
+        cancelAnimationFrame(headerWidthFrame);
+        headerWidthFrame = 0;
+    }
     if (handle) handle.classList.remove(DRAGGING_CLASS);
     if (document.body) document.body.style.cursor = '';
     document.removeEventListener('pointermove', onHandleMouseMove, false);
@@ -938,10 +948,11 @@ const onHandleDoubleClick = e => {
 // Suspending drops the root class as well as the inline styles, so none of the injected rules
 // apply until the stage comes back.
 const isStageHidden = () => {
-    const area = getStageArea();
-    if (!area) return true;
-    const styles = window.getComputedStyle(area);
-    return styles.visibility === 'hidden' || styles.display === 'none';
+    // The hide-stage addon marks <body> whenever it hides the stage. Reading
+    // computed style here forced a style recalculation on every React commit
+    // that changed the stage size (the resize chain reaches this from
+    // blocks.jsx dispatching a window resize). A class check has no layout cost.
+    return document.body.classList.contains('sa-stage-hidden-outer');
 };
 
 const suspend = () => {
