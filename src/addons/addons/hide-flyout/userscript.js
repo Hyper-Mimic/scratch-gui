@@ -75,6 +75,14 @@ export default async function ({ addon, console, msg }) {
   // canvas jumping out from under the pointer.
   let hiddenProgress = 0;
   let progressFrame = 0;
+  // Undo hook installed for the duration of a slide (see freezeScrollX_).
+  let unfreezeScrollX = null;
+  // The snapshot driving the current slide. Both writers of the canvas translate (the rAF step
+  // and Blockly's setMetrics hook) read THIS object. When they used two different sources --
+  // one the snapshot, the other a fresh getMetrics()/getWidth() -- any change in flyout.getWidth()
+  // mid-slide made them compute different x for the same frame and overwrite each other, which
+  // is exactly the alternating-frame shake. One source cannot disagree with itself.
+  let activeSlide = null;
   // Mirrors the inline transition-duration the slide is using (see setTransition); 0 means the
   // speed setting asks for no animation. Kept as a number so nothing has to read it back from the
   // DOM at the exact moment the whole editor's style is invalidated.
@@ -89,21 +97,224 @@ export default async function ({ addon, console, msg }) {
 
   // The per-frame version. Blockly's resize() also repositions the flyout, the toolbox, the
   // trashcan and the zoom controls; running that on every frame of the slide fought the flyout's
-  // own transition (it got re-placed mid-slide) and was the jitter. Only the scrollbars need to
-  // follow the moving boundary -- the canvas is not resized at all, the flyout merely covers it.
-  function refreshWorkspaceViewport() {
+  // own transition (it got re-placed mid-slide) and was the jitter. Only the canvas boundary needs
+  // to follow the moving flyout -- the canvas is not resized at all, the flyout merely covers it.
+  //
+  // Do NOT call scrollbar.resize() here: resize() re-derives scrollX from the handle ratio
+  // (`scrollX = -contentWidth * ratio - contentLeft`) while the ratio's denominator is the very
+  // view width we shrink every frame. That feedback loop makes scrollX swing by ~flyoutWidth on
+  // alternating frames (measured tx: -2698 -> -2205 -> -2552 -> -2683 -> -2697) and is the visible
+  // shake. Instead snapshot the scroll position and the un-swallowed boundary once at the start,
+  // keep scrollX fixed, and move the canvas by just the reclaimed strip. The scrollbars and the
+  // rest of the layout are refreshed once, when the slide settles.
+  function snapshotSlide() {
     const workspace = addon.tab.traps.getWorkspace();
-    if (workspace && workspace.scrollbar) workspace.scrollbar.resize();
+    if (!workspace) return null;
+    const saved = hiddenProgress;
+    hiddenProgress = 0; // read the boundary as if the flyout still owned its strip
+    let metrics;
+    try {
+      metrics = originalGetTopLevelMetrics.call(workspace);
+    } finally {
+      hiddenProgress = saved;
+    }
+    if (!metrics) return null;
+    // getContentDimensionsBounded_() re-derives contentWidth/contentLeft from the *current*
+    // viewWidth, so the scrollbar's real resize at settle sees different content numbers than
+    // the narrow (un-swallowed) snapshot below. Blocks do not move during a slide, so cache the
+    // raw content box ONCE here and replay the same bounded formula each frame -- otherwise the
+    // handle jumps when the real resize takes over at the end.
+    let contentBox = null;
+    if (Blockly.WorkspaceSvg && Blockly.WorkspaceSvg.getContentDimensionsExact_) {
+      try {
+        contentBox = Blockly.WorkspaceSvg.getContentDimensionsExact_(workspace);
+      } catch (e) {
+        contentBox = null;
+      }
+    }
+    const flyout = workspace.getFlyout ? workspace.getFlyout() : null;
+    return {
+      workspace,
+      scrollX: workspace.scrollX,
+      scrollY: workspace.scrollY,
+      absoluteLeft: metrics.absoluteLeft,
+      absoluteTop: metrics.absoluteTop,
+      // Full base metrics (flyout still owning its strip) so the scrollbars can be resized
+      // each frame from an O(1) derivation instead of re-reading getMetrics().
+      metrics,
+      contentBox,
+      flyoutWidth: flyout && typeof flyout.getWidth === 'function' ? flyout.getWidth() : 0
+    };
   }
 
-  // Matches the flyout's own `ease` timing closely enough that the workspace edge keeps up with it.
-  const easeInOutQuad = t => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+  // Grow/shrink the horizontal (and vertical) scrollbars in step with the sliding flyout.
+  //
+  // Blockly.ScrollbarPair.resize() calls workspace.getMetrics() -> getContentDimensions_ ->
+  // getBlocksBoundingBox(), which walks every block (20ms of Layout per frame on 20k blocks).
+  // That is why the canvas walk stopped calling it. But Scrollbar.prototype.resize(opt_metrics)
+  // accepts ready-made metrics, so we can hand it an O(1) derivation of the boundary:
+  // swallowing `s` pixels makes the view `s` wider and moves its left edge `s` left, while the
+  // content box and scroll origin are unchanged for the duration of the slide.
+  //
+  // resize() ends with onScroll_() -> workspace.setMetrics(), which freezeScrollX_ intercepts,
+  // so the handle-ratio feedback that used to swing scrollX cannot run here either.
+  function resizeScrollbarsForSlide(slide, progress) {
+    const pair = slide.workspace.scrollbar;
+    if (!pair || !pair.hScroll || !slide.metrics) return;
+    const base = slide.metrics;
+    const swallowed = slide.flyoutWidth * progress;
+    // Reproduce getContentDimensionsBounded_ exactly for the new (wider) viewWidth. Using the
+    // base content values instead makes the real resize at settle compute a different ratio and
+    // handleLength, which is the one-frame jump at the end of the slide.
+    let contentWidth = base.contentWidth;
+    let contentLeft = base.contentLeft;
+    const box = slide.contentBox;
+    if (box) {
+      const viewWidth = base.viewWidth + swallowed;
+      const halfWidth = viewWidth / 2;
+      const left = Math.min(box.left - halfWidth, box.right - viewWidth);
+      const right = Math.max(box.right + halfWidth, box.left + viewWidth);
+      contentLeft = left;
+      contentWidth = right - left;
+    }
+    const host = {
+      viewWidth: base.viewWidth + swallowed,
+      viewHeight: base.viewHeight,
+      viewLeft: base.viewLeft,
+      viewTop: base.viewTop,
+      absoluteLeft: base.absoluteLeft - swallowed,
+      absoluteTop: base.absoluteTop,
+      contentWidth: contentWidth,
+      contentHeight: base.contentHeight,
+      contentLeft: contentLeft,
+      contentTop: base.contentTop,
+      toolboxWidth: base.toolboxWidth,
+      toolboxHeight: base.toolboxHeight,
+      flyoutWidth: base.flyoutWidth,
+      flyoutHeight: base.flyoutHeight,
+      toolboxPosition: base.toolboxPosition
+    };
+    pair.hScroll.resize(host);
+    pair.vScroll.resize(host);
+    // ScrollbarPair.resize() also repositions the corner square; mirror that here since we
+    // bypass the pair wrapper (which would call getMetrics()).
+    if (pair.corner_) {
+      pair.corner_.setAttribute("x", pair.vScroll.position_.x);
+      pair.corner_.setAttribute("y", pair.hScroll.position_.y);
+    }
+  }
 
-  function animateHiddenProgress(target) {
+  function refreshWorkspaceViewport(slide, progress) {
+    if (!slide) return;
+    const swallowed = slide.flyoutWidth * progress;
+    const x = slide.scrollX + slide.absoluteLeft - swallowed;
+    const y = slide.scrollY + slide.absoluteTop;
+    slide.workspace.translate(x, y);
+    if (slide.workspace.grid_) slide.workspace.grid_.moveTo(x, y);
+  }
+
+  // Read the flyout transition's own clock instead of running a second wall-clock timer beside it.
+  // Two timers that start a frame apart and get delayed differently by a janky 20k-block main
+  // thread drift apart mid-slide; the workspace edge then runs ahead of / behind the CSS margin
+  // and reads as shake. getAnimations() exposes the transition's exact currentTime with no forced
+  // layout (getComputedStyle would cost ~24ms per frame here). Null means "no transition running",
+  // in which case the caller falls back to its own clock.
+  function flyoutProgress_() {
+    if (!flyOut || !flyOut.getAnimations) return null;
+    const animations = flyOut.getAnimations();
+    for (const animation of animations) {
+      // userstyle declares `transition-property: margin` (shorthand); Chrome may report either
+      // the shorthand or the individual longhand depending on version.
+      const prop = animation.transitionProperty;
+      if (prop !== "margin" && prop !== "margin-left") continue;
+      const timing = animation.effect && animation.effect.getComputedTiming();
+      if (!timing) continue;
+      const total = Number(timing.duration);
+      const current = animation.currentTime;
+      if (!Number.isFinite(total) || total <= 0 || current === null ||
+          !Number.isFinite(Number(current))) continue;
+      return Math.max(0, Math.min(1, Number(current) / total));
+    }
+    return null;
+  }
+
+  // Freeze scrollX/y for the duration of the slide. WorkspaceSvg.setTopLevelWorkspaceMetrics_
+  // (reachable from Scrollbar.onScroll_ -> workspace.setMetrics, invoked by any resize/zoom/
+  // render tick that lands during the animation) re-derives scrollX from the handle ratio:
+  //   scrollX = -contentWidth * (handlePosition / scrollViewSize) - contentLeft
+  // and scrollViewSize is the very view width we shrink each frame via the swallowed-flyout
+  // metrics patch. That feedback loop makes scrollX swing by ~one flyout width on alternating
+  // frames, so the internal translate and ours fight over the canvas -- the visible shake.
+  // Pinning scrollX/y to the values sampled at slide start keeps both writes identical.
+  function freezeScrollX_(slide) {
+    if (!slide) return null;
+    const workspace = slide.workspace;
+    const original = workspace.setMetrics;
+    activeSlide = slide;
+    workspace.setMetrics = function () {
+      const s = activeSlide;
+      if (!s || s.workspace !== this) {
+        return original.apply(this, arguments);
+      }
+      // Keep the scroll origin fixed; only the swallowed strip moves the canvas. Read the very
+      // same snapshot the rAF step uses instead of a fresh getMetrics(): when the two disagree
+      // the two writers fight over the canvas and the shake comes back.
+      const swallowed = s.flyoutWidth * hiddenProgress;
+      const x = s.scrollX + s.absoluteLeft - swallowed;
+      const y = s.scrollY + s.absoluteTop;
+      this.scrollX = s.scrollX;
+      this.scrollY = s.scrollY;
+      this.translate(x, y);
+      if (this.grid_) this.grid_.moveTo(x, y);
+    };
+    return () => {
+      if (activeSlide === slide) activeSlide = null;
+      workspace.setMetrics = original;
+    };
+  }
+
+  function cancelSlide_() {
     if (progressFrame) {
       cancelAnimationFrame(progressFrame);
       progressFrame = 0;
     }
+    if (unfreezeScrollX) {
+      unfreezeScrollX();
+      unfreezeScrollX = null;
+    }
+  }
+
+  // The flyout slides with CSS `ease` = cubic-bezier(0.25, 0.1, 0.25, 1). The canvas walk has to
+  // use the *same* curve: easeInOutQuad was ~0.3 of the way behind at the midpoint (75px of a
+  // 250px strip). Invisible in a 0.2s slide, but once the duration is stretched for a big project
+  // the two edges visibly separate and the workspace reads as lagging / shaking behind the flyout.
+  // Solve x(u) = t by Newton-Raphson, then return y(u), exactly like the browser does for `ease`.
+  const cssEase = (() => {
+    const x1 = 0.25, y1 = 0.1, x2 = 0.25, y2 = 1;
+    const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+    const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+    const sampleX = u => ((ax * u + bx) * u + cx) * u;
+    const sampleY = u => ((ay * u + by) * u + cy) * u;
+    const slopeX = u => (3 * ax * u + 2 * bx) * u + cx;
+    return t => {
+      if (t <= 0) return 0;
+      if (t >= 1) return 1;
+      let u = t;
+      for (let i = 0; i < 6; i++) {
+        const err = sampleX(u) - t;
+        if (Math.abs(err) < 1e-6) break;
+        const slope = slopeX(u);
+        if (Math.abs(slope) < 1e-6) break;
+        u -= err / slope;
+        if (u < 0) u = 0;
+        else if (u > 1) u = 1;
+      }
+      return sampleY(u);
+    };
+  })();
+
+  function animateHiddenProgress(target) {
+    cancelSlide_();
     // Same duration the flyout slides with (see setTransition). 0 means "no animation", in which
     // case the workspace changes in one step as it always did.
     const duration = transitionMs;
@@ -112,17 +323,29 @@ export default async function ({ addon, console, msg }) {
       refreshWorkspaceLayout();
       return;
     }
+    const slide = snapshotSlide();
+    unfreezeScrollX = freezeScrollX_(slide);
     const from = hiddenProgress;
     const delta = target - from;
     const start = performance.now();
     const step = now => {
-      const t = Math.min(1, (now - start) / duration);
-      hiddenProgress = from + delta * easeInOutQuad(t);
-      refreshWorkspaceViewport();
-      if (t < 1) {
+      const wall = (now - start) / duration;
+      // Prefer the flyout's own transition clock: it is the thing the user actually watches, and
+      // it survives a janky frame (the extra frames land on its timeline, not on ours). Fall back
+      // to the wall clock if getAnimations() has nothing to report.
+      const cssTime = flyoutProgress_();
+      const t = Math.min(1, cssTime === null ? wall : cssTime);
+      hiddenProgress = from + delta * cssEase(t);
+      refreshWorkspaceViewport(slide, hiddenProgress);
+      resizeScrollbarsForSlide(slide, hiddenProgress);
+      if (t < 1 && wall < 1.5) {
         progressFrame = requestAnimationFrame(step);
       } else {
         progressFrame = 0;
+        if (unfreezeScrollX) {
+          unfreezeScrollX();
+          unfreezeScrollX = null;
+        }
         hiddenProgress = target;
         // Final, full pass: the boundary is settled now, so the flyout, trashcan and zoom controls
         // can be placed once. Doing this earlier is what made the slide stutter.
@@ -189,15 +412,47 @@ export default async function ({ addon, console, msg }) {
     return addon.settings.get("expandWorkspace");
   }
 
+  // A wall-clock transition only gets ~6 frames in a big project: each frame costs ~30ms
+  // because Blockly is still laying out thousands of blocks, so a 0.2s slide reads as a jump.
+  // Stretch the duration by project size so there are enough frames to actually draw the curve.
+  // Only the length changes -- the easing (the CSS `ease` curve, matched in JS by cssEase) is
+  // untouched.
+  // Both the CSS duration and transitionMs come from this one number, so they stay in sync.
+  // getAllBlocks(false) builds a fresh array of every block -- on a 20k-block project that is a
+  // multi-millisecond synchronous stall on *every* hover, i.e. a hitch right at the start of the
+  // slide. The stretch only has three coarse tiers, so a count a second old is indistinguishable;
+  // throttle it. Invalidated when the editor is rebuilt in the waitForElement loop below.
+  let cachedBlockCount_ = -1;
+  let countedAt_ = 0;
+  function stretchedSeconds_(speed) {
+    const base = parseFloat(speed) || 0;
+    if (!base) return 0;
+    const now = performance.now();
+    if (cachedBlockCount_ < 0 || now - countedAt_ > 1000) {
+      const workspace = addon.tab.traps.getWorkspace();
+      cachedBlockCount_ = workspace && workspace.getAllBlocks ?
+          workspace.getAllBlocks(false).length : 0;
+      countedAt_ = now;
+    }
+    const stretch = cachedBlockCount_ > 8000 ? 2.5 : cachedBlockCount_ > 3000 ? 1.8 :
+        cachedBlockCount_ > 1000 ? 1.4 : 1;
+    // Cap so the "long" preset never becomes a multi-second slide.
+    return Math.min(base * stretch, 1.2);
+  }
+
   // The slide length, mirrored here so the workspace walk below does not have to ask the DOM.
   // Reading it back with getComputedStyle() right after the class flip forced a synchronous style
   // recalculation of the whole editor -- 24ms per hover, measured -- because that is the moment
   // when everything Blockly just touched is still invalidated.
+  let transitionToken = 0;
   function setTransition(speed) {
-    transitionMs = (parseFloat(speed) || 0) * 1000;
+    const seconds = stretchedSeconds_(speed);
+    transitionMs = seconds * 1000;
+    transitionToken++;
     for (let element of [flyOut, scrollBar]) {
-      element.style.transitionDuration = `${speed}s`;
+      element.style.transitionDuration = `${seconds}s`;
     }
+    return seconds;
   }
 
   function removeTransition() {
@@ -235,13 +490,15 @@ export default async function ({ addon, console, msg }) {
       document.querySelector(".blocklyToolboxDiv").className.includes("blocklyToolboxDelete")
     ) {
       speed = typeof speed === "object" ? getSpeedValue() : speed;
-      setTransition(speed);
+      const seconds = setTransition(speed);
+      const token = transitionToken;
       flyOut.classList.remove("sa-flyoutClose");
       scrollBar.classList.remove("sa-flyoutClose");
       setTimeout(() => {
+        if (token !== transitionToken) return; // a newer slide owns the transition now
         addon.tab.traps.getWorkspace()?.recordCachedAreas();
         removeTransition();
-      }, speed * 1000);
+      }, seconds * 1000);
     }
     closeOnMouseUp = false; // only close if the mouseup event happens outside the flyout
   }
@@ -253,13 +510,15 @@ export default async function ({ addon, console, msg }) {
       closeOnMouseUp = true;
       return;
     }
-    setTransition(speed);
+    const seconds = setTransition(speed);
+    const token = transitionToken;
     flyOut.classList.add("sa-flyoutClose");
     scrollBar.classList.add("sa-flyoutClose");
     setTimeout(() => {
+      if (token !== transitionToken) return; // a newer slide owns the transition now
       addon.tab.traps.getWorkspace()?.recordCachedAreas();
       removeTransition();
-    }, speed * 1000);
+    }, seconds * 1000);
   }
 
   const updateIsFullScreen = () => {
@@ -311,10 +570,7 @@ export default async function ({ addon, console, msg }) {
     addon.self.addEventListener("disabled", () => {
       // Drop a half-finished walk before the override stops being applied, or the workspace would
       // resume from a fractional boundary next time the addon is turned on.
-      if (progressFrame) {
-        cancelAnimationFrame(progressFrame);
-        progressFrame = 0;
-      }
+      cancelSlide_();
       hiddenProgress = flyoutHidden ? 1 : 0;
       Blockly.getMainWorkspace().getToolbox().selectedItem_.setSelected(true);
       refreshWorkspaceLayout();
@@ -334,10 +590,7 @@ export default async function ({ addon, console, msg }) {
         // Re-evaluate from the live class and push the new layout through Blockly. Not animated:
         // this is a settings change, not the palette sliding, so the workspace takes the new
         // boundary in one step.
-        if (progressFrame) {
-          cancelAnimationFrame(progressFrame);
-          progressFrame = 0;
-        }
+        cancelSlide_();
         flyoutHidden = getExpandWorkspace() && flyOut.classList.contains("sa-flyoutClose");
         hiddenProgress = flyoutHidden ? 1 : 0;
         refreshWorkspaceLayout();
