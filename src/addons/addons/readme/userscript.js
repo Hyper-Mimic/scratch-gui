@@ -460,16 +460,36 @@ export default async ({addon, msg, console}) => {
     registerToolboxButton();
 
     // Auto-display: 像 AstraEditor 一样，项目加载后若任意 sprite 含有 #README 注释就自动打开弹窗。
-    const maybeAutoDisplay = () => {
-        if (!getSetting(SETTING_AUTO_DISPLAY_README)) return;
-        const hasReadme = (vm.runtime.targets || []).some((t) =>
-            t.comments && Object.values(t.comments).some(
-                (c) => typeof c.text === 'string' && c.text.slice(0, PREFIX_LEN) === README_SENTINEL
-            )
+    // 两个必须一起修的坑（否则"打开了正确的文件却看不到 README"）：
+    //  1. 时序：本插件 manifest 是 editorOnly，userscript 要等进入编辑器才执行；而 PROJECT_LOADED
+    //     在 player/loading 阶段、进入编辑器之前就已发射，等监听器注册时事件早就过去了。所以除了
+    //     订阅事件，启动时还要主动检查一次"已经加载好"的项目。
+    //  2. 目标不一致：检测遍历所有 target，但 openReadme/readEntries 只读当前编辑角色。若 README
+    //     挂在别的角色上，弹窗会打开却是空的（"还没有 README"）。自动显示时先切到含 README 的角色。
+    const targetHasReadme = target => !!target && !!target.comments &&
+        Object.values(target.comments).some(c =>
+            typeof c.text === 'string' && c.text.slice(0, PREFIX_LEN) === README_SENTINEL
         );
-        if (hasReadme) openReadme();
+    let autoDisplayDone = false;
+    const maybeAutoDisplay = () => {
+        if (!getSetting(SETTING_AUTO_DISPLAY_README) || autoDisplayDone) return;
+        const target = (vm.runtime.targets || []).find(targetHasReadme);
+        if (!target) return;
+        autoDisplayDone = true;
+        // README 是角色的 workspace comment，弹窗绑定当前编辑角色（live 编辑靠它的 textarea）。
+        // README 在别的角色上时先切过去，否则弹窗打开却是空状态。
+        if (vm.editingTarget !== target && typeof vm.setEditingTarget === 'function') {
+            vm.setEditingTarget(target.id);
+        }
+        openReadme();
     };
-    vm.runtime.on('PROJECT_LOADED', maybeAutoDisplay);
+    vm.runtime.on('PROJECT_LOADED', () => {
+        // 新项目允许再次自动显示（用户关掉弹窗后又加载了新文件）。
+        autoDisplayDone = false;
+        maybeAutoDisplay();
+    });
+    // 注册监听时项目可能已经加载完毕（editorOnly 的 userscript 进入编辑器才跑），补一次检查。
+    if ((vm.runtime.targets || []).length) maybeAutoDisplay();
 
     // Close any open modal when the addon is disabled mid-session.
     addon.self.addEventListener('disabled', closeReadme);
