@@ -26,7 +26,14 @@ export default async function ({ addon, console, msg, safeMsg: m }) {
     };
     tryAttach();
   };
-  addon.self.addEventListener("reenabled", reattach);
+  addon.self.addEventListener("reenabled", () => {
+    // api.js clears the addon message cache and loads the new locale BEFORE
+    // dispatching reenabled. React calls ScratchMsgs.setLocale() earlier, while
+    // those translations are still pending, so the CLEAN_UP label written by
+    // that hook is one locale behind. Re-apply it here with the fresh strings.
+    devTools.applyCleanUpLabel();
+    reattach();
+  });
   addon.tab.redux.addEventListener("statechanged", ({ detail }) => {
     const type = detail.action.type;
     if (type !== "scratch-gui/mode/SET_PLAYER") return;

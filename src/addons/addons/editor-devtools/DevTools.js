@@ -255,6 +255,18 @@ export default class DevTools {
     );
   }
 
+  /**
+   * Re-apply the "Clean up blocks+" label after the addon locale has actually
+   * been swapped in. The ScratchMsgs.setLocale hook runs earlier (during the
+   * React remount), when api.js has not loaded the new translations yet, so
+   * the label it writes lags one language behind. api.js dispatches
+   * `reenabled` right after clearing the message cache; that is the earliest
+   * point where this.m() returns the new locale.
+   */
+  applyCleanUpLabel() {
+    if (this._applyCleanUpLabel) this._applyCleanUpLabel();
+  }
+
   getWorkspace() {
     // Prefer the EDITOR workspace: getMainWorkspace() can point at the
     // "make a new block" dialog's workspace, and is re-injected on a
