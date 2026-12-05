@@ -1284,12 +1284,12 @@ const watchForWorkspace = () => {
     try {
         const observer = new MutationObserver(mutations => {
             if (isRefreshingBG) return;
-            // Cheap pre-filter before touching document-wide selectors. A
-            // 20000-block workspace turns every DOM change into a mutation batch,
-            // and the selector below is an attribute-substring match that cannot
-            // use an index, so it walks the whole tree (~200k nodes). Only pay for
-            // it when something that could plausibly BE the workspace or the
-            // wallpaper was actually added.
+            // 背景已经画好时这个 observer 无事可做。类选择器走 document 的 class 索引，
+            // O(1)；必须放在 pre-filter 之前——之前它排在后面，于是拖拽/积木更新产生的
+            // 每个 mutation batch 都要先跑完下面的递归查询，哪怕根本不需要重画。这是
+            // 启用背景后工作区变卡的主因（20k 积木的工作区每次拖拽 ~20 万节点）。
+            if (document.querySelector('.hm-bg-image')) return;
+            // 仅在背景尚未画好（首次加载 / 容器重建）时才付递归查询的钱。
             let maybeRelevant = false;
             for (const mutation of mutations) {
                 for (const node of mutation.addedNodes) {
@@ -1298,11 +1298,11 @@ const watchForWorkspace = () => {
                         maybeRelevant = true;
                         break;
                     }
-                    // A blocks wrapper arriving wholesale (project load, sprite
-                    // switch remounting the Blocks component) is the exact case
-                    // this observer exists for, so keep the recursive check.
+                    // injectionDiv / blocklySvg 是 Blockly 的固定类名，querySelector 走
+                    // class 索引；原来的 [class*=gui_blocks-wrapper] 是属性子串匹配，
+                    // 无法用索引，对大工作区递归扫子树是主要卡顿源。
                     if (node.querySelector &&
-                        node.querySelector('[class*=gui_blocks-wrapper], .hm-bg-clip')) {
+                        node.querySelector('.injectionDiv, .blocklySvg')) {
                         maybeRelevant = true;
                         break;
                     }
@@ -1310,9 +1310,6 @@ const watchForWorkspace = () => {
                 if (maybeRelevant) break;
             }
             if (!maybeRelevant) return;
-            // Already painted -> nothing to do. Checked before the expensive
-            // substring selector because a class query can use the class index.
-            if (document.querySelector('.hm-bg-image')) return;
             if (document.querySelector('[class*=gui_blocks-wrapper]')) {
                 refreshWorkSpaceBackground();
             }
