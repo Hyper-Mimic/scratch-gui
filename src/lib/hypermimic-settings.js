@@ -59,6 +59,19 @@ const SETTING_WORKSPACE_ZOOM_TOOLBOX_STYLE = 'workspaceZoomToolboxStyle';
 // Draws a small canvas over the workspace showing every stack and the current viewport;
 // clicking it scrolls there. See lib/workspace-minimap/index.js.
 const SETTING_WORKSPACE_MINIMAP = 'workspaceMinimap';
+// Which workspace corner the minimap is pinned to. The four values are logical:
+// "right" is the side away from the flyout (mirrored in RTL). See lib/workspace-minimap/index.js.
+const SETTING_WORKSPACE_MINIMAP_CORNER = 'workspaceMinimapCorner';
+const MINIMAP_CORNER_BOTTOM_RIGHT = 'bottom-right';
+const MINIMAP_CORNER_BOTTOM_LEFT = 'bottom-left';
+const MINIMAP_CORNER_TOP_RIGHT = 'top-right';
+const MINIMAP_CORNER_TOP_LEFT = 'top-left';
+const MINIMAP_CORNER_VALUES = [
+    MINIMAP_CORNER_BOTTOM_RIGHT,
+    MINIMAP_CORNER_BOTTOM_LEFT,
+    MINIMAP_CORNER_TOP_RIGHT,
+    MINIMAP_CORNER_TOP_LEFT
+];
 const SETTING_WINDOW_MODAL = 'windowModal';
 // Apply one consistent, theme-aware scrollbar style across every scrollable element in the
 // editor (rather than each panel styling its own). See lib/unified-scrollbars/index.js.
@@ -114,6 +127,7 @@ const DEFAULTS = {
     [SETTING_WORKSPACE_TOOLBOX_AUTO_HIDE]: false,
     [SETTING_WORKSPACE_ZOOM_TOOLBOX_STYLE]: false,
     [SETTING_WORKSPACE_MINIMAP]: false,
+    [SETTING_WORKSPACE_MINIMAP_CORNER]: MINIMAP_CORNER_BOTTOM_RIGHT,
     [SETTING_WINDOW_MODAL]: false,
     [SETTING_UNIFY_SCROLLBARS]: false,
     [SETTING_VIEWPORT_CULLING]: true,
@@ -140,6 +154,9 @@ const isValidValue = (key, value) => {
     }
     if (key === SETTING_CONTEXT_MENU_STYLE) {
         return CONTEXT_MENU_STYLE_VALUES.indexOf(value) !== -1;
+    }
+    if (key === SETTING_WORKSPACE_MINIMAP_CORNER) {
+        return MINIMAP_CORNER_VALUES.indexOf(value) !== -1;
     }
     if (key === SETTING_WORKSPACE_TOOLBOX_ORDER) {
         // A list of tool keys. Checked element by element rather than just "is an array": this
@@ -260,6 +277,11 @@ export {
     SETTING_WORKSPACE_TOOLBOX_AUTO_HIDE,
     SETTING_WORKSPACE_ZOOM_TOOLBOX_STYLE,
     SETTING_WORKSPACE_MINIMAP,
+    SETTING_WORKSPACE_MINIMAP_CORNER,
+    MINIMAP_CORNER_BOTTOM_RIGHT,
+    MINIMAP_CORNER_BOTTOM_LEFT,
+    MINIMAP_CORNER_TOP_RIGHT,
+    MINIMAP_CORNER_TOP_LEFT,
     SETTING_WINDOW_MODAL,
     SETTING_UNIFY_SCROLLBARS,
     SETTING_VIEWPORT_CULLING,

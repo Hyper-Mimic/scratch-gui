@@ -399,6 +399,19 @@
     margin-right: 0.5rem;
 }
 
+/* The corner dropdown is embedded in the minimap checkbox's sentence, so it has to sit
+   on the label's 32px line without pushing the row taller. */
+.minimap-corner-select {
+    display: inline-flex;
+    margin: 0 0.35rem;
+    vertical-align: middle;
+}
+
+.minimap-corner-select button {
+    height: 1.75rem;
+    font-size: 0.875rem;
+}
+
 .info {
     margin-bottom: 0.25rem;
 }

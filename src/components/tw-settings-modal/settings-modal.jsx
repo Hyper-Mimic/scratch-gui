@@ -43,6 +43,11 @@ import {
     SETTING_LOADING_ANIMATION,
     SETTING_WORKSPACE_TOOLBOX,
     SETTING_WORKSPACE_MINIMAP,
+    SETTING_WORKSPACE_MINIMAP_CORNER,
+    MINIMAP_CORNER_BOTTOM_RIGHT,
+    MINIMAP_CORNER_BOTTOM_LEFT,
+    MINIMAP_CORNER_TOP_RIGHT,
+    MINIMAP_CORNER_TOP_LEFT,
     SETTING_WINDOW_MODAL,
     SETTING_UNIFY_SCROLLBARS,
     SETTING_VIEWPORT_CULLING,
@@ -354,9 +359,29 @@ const messages = defineMessages({
         id: 'hm.settingsModal.workspaceToolboxHelp'
     },
     workspaceMinimap: {
-        defaultMessage: 'Workspace minimap',
-        description: 'Workspace minimap setting',
+        defaultMessage: 'Show minimap in the {corner} corner',
+        description: 'Workspace minimap setting; corner is a dropdown of the four workspace corners',
         id: 'hm.settingsModal.workspaceMinimap'
+    },
+    workspaceMinimapBottomRight: {
+        defaultMessage: 'bottom-right',
+        description: 'Workspace minimap corner option: bottom-right',
+        id: 'hm.settingsModal.workspaceMinimapBottomRight'
+    },
+    workspaceMinimapBottomLeft: {
+        defaultMessage: 'bottom-left',
+        description: 'Workspace minimap corner option: bottom-left',
+        id: 'hm.settingsModal.workspaceMinimapBottomLeft'
+    },
+    workspaceMinimapTopRight: {
+        defaultMessage: 'top-right',
+        description: 'Workspace minimap corner option: top-right',
+        id: 'hm.settingsModal.workspaceMinimapTopRight'
+    },
+    workspaceMinimapTopLeft: {
+        defaultMessage: 'top-left',
+        description: 'Workspace minimap corner option: top-left',
+        id: 'hm.settingsModal.workspaceMinimapTopLeft'
     },
     workspaceMinimapHelp: {
         defaultMessage: 'Draws a small overview of all blocks in the corner of the workspace with a frame for the current view. Click it to scroll to a different area.',
@@ -1918,7 +1943,50 @@ class SettingsModalComponent extends React.Component {
                                 <BooleanSetting
                                     value={settings.workspaceMinimap}
                                     onChange={this.handleToggleSetting(SETTING_WORKSPACE_MINIMAP)}
-                                    label={<FormattedMessage {...messages.workspaceMinimap} />}
+                                    label={
+                                        <FormattedMessage
+                                            {...messages.workspaceMinimap}
+                                            values={{
+                                                corner: (
+                                                    // The dropdown lives inside the checkbox's <label>.
+                                                    // Cancel the label's activation so picking a corner
+                                                    // does not also toggle the minimap on/off.
+                                                    <span
+                                                        className={styles.minimapCornerSelect}
+                                                        onClick={event => {
+                                                            event.preventDefault();
+                                                            event.stopPropagation();
+                                                        }}
+                                                    >
+                                                        <HmSelect
+                                                            value={settings.workspaceMinimapCorner}
+                                                            options={[
+                                                                {
+                                                                    value: MINIMAP_CORNER_BOTTOM_RIGHT,
+                                                                    label: <FormattedMessage {...messages.workspaceMinimapBottomRight} />
+                                                                },
+                                                                {
+                                                                    value: MINIMAP_CORNER_BOTTOM_LEFT,
+                                                                    label: <FormattedMessage {...messages.workspaceMinimapBottomLeft} />
+                                                                },
+                                                                {
+                                                                    value: MINIMAP_CORNER_TOP_RIGHT,
+                                                                    label: <FormattedMessage {...messages.workspaceMinimapTopRight} />
+                                                                },
+                                                                {
+                                                                    value: MINIMAP_CORNER_TOP_LEFT,
+                                                                    label: <FormattedMessage {...messages.workspaceMinimapTopLeft} />
+                                                                }
+                                                            ]}
+                                                            onChange={value => this.handleSettingChange(
+                                                                SETTING_WORKSPACE_MINIMAP_CORNER, value
+                                                            )}
+                                                        />
+                                                    </span>
+                                                )
+                                            }}
+                                        />
+                                    }
                                     help={<FormattedMessage {...messages.workspaceMinimapHelp} />}
                                 />
                                 <BooleanSetting

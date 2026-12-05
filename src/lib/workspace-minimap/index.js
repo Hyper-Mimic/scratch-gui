@@ -11,7 +11,12 @@
 import {
     getSetting,
     onSettingsChange,
-    SETTING_WORKSPACE_MINIMAP
+    SETTING_WORKSPACE_MINIMAP,
+    SETTING_WORKSPACE_MINIMAP_CORNER,
+    MINIMAP_CORNER_BOTTOM_RIGHT,
+    MINIMAP_CORNER_BOTTOM_LEFT,
+    MINIMAP_CORNER_TOP_RIGHT,
+    MINIMAP_CORNER_TOP_LEFT
 } from '../hypermimic-settings.js';
 import {hmMessage} from '../hm-message.js';
 
@@ -36,29 +41,28 @@ const MAX_WIDTH = 480;
 const MAX_HEIGHT = 300;
 // Keep the minimap clear of the left-hand flyout when it grows leftwards.
 const FLYOUT_GAP = 8;
-// Zoom controls sit at right:12px, width 36px, so their left edge is at 48px.
-// Leave the same 12px as the controls' right inset between them and the map.
-// RTL mirrors the editor: the controls move to bottom-left, so does the map.
+// Zoom controls / toolbox sit 12px in from the inner edge and are 36px wide.
+// Leave the same 12px between them and the map. Logical insets mirror this in RTL.
 const OUTER_RIGHT = 60;
-const OUTER_LEFT = 60;
 const PADDING = 8;
 const STYLE_ID = 'hm-workspace-minimap-style';
 
-let styleInjected = false;
-
 const injectStyle = () => {
-    if (styleInjected || document.getElementById(STYLE_ID)) {
-        styleInjected = true;
-        return;
+    let style = document.getElementById(STYLE_ID);
+    if (!style) {
+        style = document.createElement('style');
+        style.id = STYLE_ID;
+        document.head.appendChild(style);
     }
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
     style.textContent = `
 .hm-workspace-minimap {
     position: absolute;
-    /* Leave room on the OUTSIDE right for zoom controls. */
-    right: ${OUTER_RIGHT}px;
-    bottom: 12px;
+    /* Corners are PHYSICAL screen corners in both LTR and RTL. The inset on
+       the pinned side is computed in JS: it is the flyout's inner edge when
+       that side owns the flyout, otherwise the fixed zoom-control inset. */
+    left: auto;
+    right: var(--hm-pin-inset, ${OUTER_RIGHT}px);
+    inset-block-end: 12px;
     z-index: 20;
     padding: 3px;
     border: 1px solid var(--ui-black-transparent, #d9d9d9);
@@ -69,8 +73,43 @@ const injectStyle = () => {
     pointer-events: auto;
     opacity: 0.85;
     transition: opacity 120ms ease;
+    /* Two perpendicular diagonal stripes, one long and one short. */
+    --hm-resize-cursor: nesw-resize;
+    --hm-resize-angle: 45deg;
+    --hm-stripe-a-x: 3px;
+    --hm-stripe-a-y: 4.5px;
+    --hm-stripe-b-x: 2px;
+    --hm-stripe-b-y: 7.5px;
 }
 .hm-workspace-minimap:hover {opacity: 1;}
+.hm-workspace-minimap[data-hm-corner="bottom-left"],
+.hm-workspace-minimap[data-hm-corner="top-left"] {
+    right: auto;
+    left: var(--hm-pin-inset, ${OUTER_RIGHT}px);
+}
+.hm-workspace-minimap[data-hm-corner="top-right"],
+.hm-workspace-minimap[data-hm-corner="top-left"] {
+    inset-block-end: auto;
+    inset-block-start: 12px;
+}
+.hm-workspace-minimap[data-hm-corner="bottom-right"],
+.hm-workspace-minimap[data-hm-corner="top-right"] {
+    --hm-resize-cursor: nesw-resize;
+    --hm-resize-angle: 45deg;
+    --hm-stripe-a-x: 3px;
+    --hm-stripe-a-y: 4.5px;
+    --hm-stripe-b-x: 2px;
+    --hm-stripe-b-y: 7.5px;
+}
+.hm-workspace-minimap[data-hm-corner="bottom-left"],
+.hm-workspace-minimap[data-hm-corner="top-left"] {
+    --hm-resize-cursor: nwse-resize;
+    --hm-resize-angle: -45deg;
+    --hm-stripe-a-x: 0px;
+    --hm-stripe-a-y: 4.5px;
+    --hm-stripe-b-x: 5px;
+    --hm-stripe-b-y: 7.5px;
+}
 .hm-workspace-minimap canvas {
     display: block;
     width: ${DEFAULT_WIDTH}px;
@@ -80,76 +119,48 @@ const injectStyle = () => {
 }
 .hm-workspace-minimap-resize {
     position: absolute;
-    top: 2px;
     left: 2px;
+    inset-block-start: 2px;
     width: 12px;
     height: 12px;
     border-radius: 2px;
-    cursor: nwse-resize;
+    cursor: var(--hm-resize-cursor);
     opacity: 0.45;
     touch-action: none;
 }
-/* Classic resize grip: two parallel diagonal stripes, one long one short.
-   rotate(45deg) pivots around each stripe's own center, so their left/top
-   must be chosen so the centers sit on parallel lines x+y=b with different b. */
+/* The grip always sits on the corner diagonally opposite the pinned one. */
+.hm-workspace-minimap[data-hm-corner="bottom-left"] .hm-workspace-minimap-resize,
+.hm-workspace-minimap[data-hm-corner="top-left"] .hm-workspace-minimap-resize {
+    left: auto;
+    right: 2px;
+}
+.hm-workspace-minimap[data-hm-corner="top-right"] .hm-workspace-minimap-resize,
+.hm-workspace-minimap[data-hm-corner="top-left"] .hm-workspace-minimap-resize {
+    inset-block-start: auto;
+    inset-block-end: 2px;
+}
 .hm-workspace-minimap-resize::before,
 .hm-workspace-minimap-resize::after {
     content: '';
     position: absolute;
     height: 1px;
     border-radius: 0.5px;
-    /* Same accent token as the flyout resize strip. custom-editor-theme overrides
-       --looks-secondary with !important, so the addon accent wins over the GUI one. */
     background: var(--looks-secondary, #855cd6);
-    transform: rotate(-45deg);
+    transform: rotate(var(--hm-resize-angle));
+    transition: transform 150ms ease, left 150ms ease, top 150ms ease;
 }
 .hm-workspace-minimap-resize::before {
     width: 9px;
-    left: 0;
-    top: 4.5px;
+    left: var(--hm-stripe-a-x);
+    top: var(--hm-stripe-a-y);
 }
 .hm-workspace-minimap-resize::after {
     width: 5px;
-    left: 5px;
-    top: 7.5px;
+    left: var(--hm-stripe-b-x);
+    top: var(--hm-stripe-b-y);
 }
 .hm-workspace-minimap:hover .hm-workspace-minimap-resize {opacity: 1;}
-/* RTL mirrors the corner: zoom controls are bottom-left, the flyout is on the
-   right, and the map grows rightwards from its pinned left edge. :dir(rtl)
-   also covers layouts whose direction comes from CSS rather than a dir attr. */
-[dir="rtl"] .hm-workspace-minimap,
-:dir(rtl) .hm-workspace-minimap {
-    right: auto;
-    left: ${OUTER_LEFT}px;
-}
-[dir="rtl"] .hm-workspace-minimap-resize,
-:dir(rtl) .hm-workspace-minimap-resize {
-    left: auto;
-    right: 2px;
-    cursor: nesw-resize;
-}
-[dir="rtl"] .hm-workspace-minimap-resize::before,
-:dir(rtl) .hm-workspace-minimap-resize::before {
-    left: auto;
-    right: 0;
-}
-[dir="rtl"] .hm-workspace-minimap-resize::after,
-:dir(rtl) .hm-workspace-minimap-resize::after {
-    left: auto;
-    right: 5px;
-}
-/* Mirroring the grip's left/right offsets alone leaves both stripes sloping
-   the same way as LTR. Flip the rotation too, otherwise the RTL handle looks
-   like a different glyph even though its corner and cursor are mirrored. */
-[dir="rtl"] .hm-workspace-minimap-resize::before,
-[dir="rtl"] .hm-workspace-minimap-resize::after,
-:dir(rtl) .hm-workspace-minimap-resize::before,
-:dir(rtl) .hm-workspace-minimap-resize::after {
-    transform: rotate(45deg);
-}
 `;
-    document.head.appendChild(style);
-    styleInjected = true;
 };
 
 const getWorkspace = () => {
@@ -627,27 +638,59 @@ const isRtl = workspace => {
     return false;
 };
 
-// The flyout lives on the outer side of injectionDiv (left in LTR, right in
-// RTL). The minimap is pinned to the opposite corner, so growing it moves
-// towards the flyout. Return the widest canvas that does not overlap it.
-const maxWidthBesideFlyout = el => {
-    const flyout = document.querySelector('.blocklyFlyout');
-    if (flyout) {
-        const rect = flyout.getBoundingClientRect();
-        // A hidden flyout (hide-flyout addon) has a zero-sized rect.
-        if (rect.width > 0 && rect.height > 0 && el.parentNode) {
-            const hostRect = el.parentNode.getBoundingClientRect();
-            const available = isRtl() ?
-                rect.left - FLYOUT_GAP - (hostRect.left + OUTER_LEFT) :
-                hostRect.right - OUTER_RIGHT - rect.right - FLYOUT_GAP;
-            return Math.max(MIN_WIDTH, available);
-        }
-    }
-    return MAX_WIDTH;
+const getCorner = () => {
+    const corner = getSetting(SETTING_WORKSPACE_MINIMAP_CORNER);
+    return corner === MINIMAP_CORNER_BOTTOM_LEFT || corner === MINIMAP_CORNER_TOP_RIGHT ||
+        corner === MINIMAP_CORNER_TOP_LEFT ? corner : MINIMAP_CORNER_BOTTOM_RIGHT;
 };
 
-// Give way if the flyout grew, or the window shrank, after a manual resize.
-// Only ever shrinks; the bottom-right corner stays pinned.
+// Corners are physical screen corners in both directions.
+const pinnedEnd = corner => corner === MINIMAP_CORNER_BOTTOM_RIGHT || corner === MINIMAP_CORNER_TOP_RIGHT;
+const pinnedTop = corner => corner === MINIMAP_CORNER_TOP_RIGHT || corner === MINIMAP_CORNER_TOP_LEFT;
+
+// Distance from the host's inline-start edge to the flyout's INNER edge (the
+// edge next to the blocks). The flyout is an absolutely positioned SVG inside
+// injectionDiv; its width changes when the palette is resized, so the left
+// corners have to be measured, not hard-coded.
+const flyoutEdge = hostRect => {
+    const rtl = isRtl();
+    let edge = 0;
+    const consider = node => {
+        if (!node) return;
+        const rect = node.getBoundingClientRect();
+        // A hidden flyout (hide-flyout addon) has a zero-sized rect.
+        if (!(rect.width > 0 && rect.height > 0)) return;
+        const inner = rtl ? hostRect.right - rect.left : rect.right - hostRect.left;
+        if (inner > edge) edge = inner;
+    };
+    consider(document.querySelector('.blocklyFlyout'));
+    consider(document.querySelector('.blocklyFlyoutScrollbar'));
+    return Math.max(0, edge);
+};
+
+const updateFlyoutEdge = el => {
+    if (!el.parentNode) return 0;
+    const edge = flyoutEdge(el.parentNode.getBoundingClientRect());
+    if (edge > 0) el.style.setProperty('--hm-flyout-edge', `${edge}px`);
+    else el.style.removeProperty('--hm-flyout-edge');
+    return edge;
+};
+
+// Pinned at inline-end: the map grows towards the flyout, so stop before it.
+// Pinned at inline-start: it starts just past the flyout and grows towards the
+// opposite edge, which holds the zoom controls / toolbox (12px inset, 36px wide).
+const maxWidthBesideFlyout = el => {
+    if (!el.parentNode) return MAX_WIDTH;
+    const hostRect = el.parentNode.getBoundingClientRect();
+    const edge = flyoutEdge(hostRect);
+    // One side holds the flyout, the opposite side holds the zoom controls.
+    // Whichever corner is chosen, both strips must be subtracted.
+    const available = hostRect.width - OUTER_RIGHT - FLYOUT_GAP - edge;
+    return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, available));
+};
+
+// Give way if the flyout or the corner controls grew, or the window shrank,
+// after a manual resize. Only ever shrinks; the pinned corner stays put.
 const fitBesideFlyout = el => {
     const limit = maxWidthBesideFlyout(el);
     if (el._width <= limit) return;
@@ -659,6 +702,20 @@ const fitBesideFlyout = el => {
         canvas.style.width = `${el._width}px`;
         canvas.style.height = `${el._height}px`;
     }
+};
+
+const applyCorner = el => {
+    const corner = getCorner();
+    el.setAttribute('data-hm-corner', corner);
+    updateFlyoutEdge(el);
+    // The flyout is on the left in LTR and on the right in RTL. When the
+    // chosen physical side owns the flyout, start after its inner edge;
+    // otherwise start after the zoom-control strip on the opposite side.
+    const pinnedRight = pinnedEnd(corner);
+    const inset = pinnedRight === isRtl() ?
+        `calc(var(--hm-flyout-edge, 4px) + ${FLYOUT_GAP}px)` : `${OUTER_RIGHT}px`;
+    el.style.setProperty('--hm-pin-inset', inset);
+    fitBesideFlyout(el);
 };
 
 // Converts workspace units to minimap pixels. Returns the transform used by both
@@ -973,6 +1030,7 @@ const draw = (el, workspace, force) => {
     const now = performance.now();
     if (!el._lastFit || now - el._lastFit > 250) {
         el._lastFit = now;
+        updateFlyoutEdge(el);
         fitBesideFlyout(el);
     }
     refreshLabels(el);
@@ -1294,8 +1352,68 @@ const wrapWorkspace = (el, workspace) => {
 
 let mounted = null;
 
+const watchFlyout = (el, workspace) => {
+    const flyout = document.querySelector('.blocklyFlyout');
+    if (!flyout) return;
+    const previous = el._flyoutWatch;
+    if (previous && previous.flyout === flyout) return;
+    if (previous) {
+        previous.mo.disconnect();
+        if (previous.ro) previous.ro.disconnect();
+        if (previous.raf) cancelAnimationFrame(previous.raf);
+    }
+    const refresh = () => {
+        if (!el.isConnected) return;
+        updateFlyoutEdge(el);
+        fitBesideFlyout(el);
+        draw(el, workspace, true);
+    };
+    // hide-flyout collapses the palette with `margin-left`, not by changing its
+    // border-box size, so a ResizeObserver alone never sees it. Watch the class
+    // toggle and follow the margin transition for as long as it runs.
+    let raf = 0;
+    const followTransition = () => {
+        if (raf) cancelAnimationFrame(raf);
+        const seconds = parseFloat(getComputedStyle(flyout).transitionDuration);
+        const duration = Number.isFinite(seconds) ? seconds * 1000 : 450;
+        const started = performance.now();
+        const step = now => {
+            refresh();
+            if (now - started < duration + 50) raf = requestAnimationFrame(step);
+            else raf = 0;
+            if (el._flyoutWatch) el._flyoutWatch.raf = raf;
+        };
+        raf = requestAnimationFrame(step);
+    };
+    const mo = new MutationObserver(mutations => {
+        for (const mutation of mutations) {
+            if (mutation.attributeName === 'class' || mutation.attributeName === 'style') {
+                followTransition();
+                break;
+            }
+        }
+    });
+    const observeAttributes = node => mo.observe(node, {attributes: true, attributeFilter: ['class', 'style']});
+    observeAttributes(flyout);
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(refresh) : null;
+    if (ro) ro.observe(flyout);
+    const scrollbar = document.querySelector('.blocklyFlyoutScrollbar');
+    if (scrollbar) {
+        observeAttributes(scrollbar);
+        if (ro) ro.observe(scrollbar);
+    }
+    el._flyoutWatch = {flyout, mo, ro, raf};
+};
+
 const unmount = () => {
     if (!mounted) return;
+    if (mounted._flyoutWatch) {
+        const watch = mounted._flyoutWatch;
+        watch.mo.disconnect();
+        if (watch.ro) watch.ro.disconnect();
+        if (watch.raf) cancelAnimationFrame(watch.raf);
+        mounted._flyoutWatch = null;
+    }
     restoreWrappers(mounted);
     mounted.remove();
     mounted = null;
@@ -1312,6 +1430,7 @@ const mount = () => {
         injectionDiv.closest('[class*="gui_blocks-wrapper"]') ? injectionDiv : null;
     if (!host) return;
     if (mounted && mounted.parentNode === host && (!mounted._wrapped || mounted._wrapped.workspace === workspace)) {
+        watchFlyout(mounted, workspace);
         // The 150ms probe is only here to notice a workspace swap (handled by
         // refresh()) and to repaint after a run ends. A plain mount() call must
         // not force an O(all blocks) redraw on a large workspace.
@@ -1401,22 +1520,38 @@ const mount = () => {
             height: el._height,
         };
         // Lock the aspect ratio to whatever the map is when the drag starts,
-        // so a resize only ever scales it uniformly.
+        // so a resize only ever scales it uniformly. The grip sits on the
+        // diagonal opposite the pinned corner, so which direction means
+        // "shrink" depends on both the corner and the editor's direction.
+        const corner = getCorner();
+        const pinnedRight = pinnedEnd(corner);
+        const atTop = pinnedTop(corner);
         const aspect = start.width / start.height;
         const minWidth = Math.max(MIN_WIDTH, MIN_HEIGHT * aspect);
         const maxWidth = Math.min(MAX_WIDTH, MAX_HEIGHT * aspect, maxWidthBesideFlyout(el));
         resizeHandle.setPointerCapture(event.pointerId);
+        // Pick one axis and stick to it. Deciding from scratch every frame made
+        // the size jump whenever dx/dy crossed over: the chosen axis flipped
+        // back and forth under a pixel of jitter. 1.6x hysteresis only switches
+        // when the other axis is clearly dominant.
+        let axis = null;
         const onMove = ev => {
             const dx = ev.clientX - start.x;
             const dy = ev.clientY - start.y;
-            // The handle is on the outer top corner and the opposite/bottom
-            // edges stay pinned: dragging inwards shrinks the map. In RTL the
-            // handle is top-right, so dragging left (negative dx) shrinks it.
-            // Follow whichever axis moved further on, expressed as a width,
-            // so the locked ratio still tracks the drag on both axes.
-            const fromX = isRtl() ? start.width + dx : start.width - dx;
-            const fromY = (start.height - dy) * aspect;
-            const wanted = Math.abs(fromX - start.width) >= Math.abs(fromY - start.width) ? fromX : fromY;
+            // inwardX/Y are positive when the grip moves towards the pinned
+            // corner. Both are expressed as a width because the ratio is locked.
+            // Physical sides: the grip moves toward the pinned edge.
+            const inwardX = pinnedRight ? dx : -dx;
+            const inwardY = (atTop ? -dy : dy) * aspect;
+            if (!axis) {
+                if (Math.abs(inwardX) < 2 && Math.abs(inwardY) < 2) return;
+                axis = Math.abs(inwardX) >= Math.abs(inwardY) ? 'x' : 'y';
+            } else if (Math.abs(inwardY) > Math.abs(inwardX) * 1.6) {
+                axis = 'y';
+            } else if (Math.abs(inwardX) > Math.abs(inwardY) * 1.6) {
+                axis = 'x';
+            }
+            const wanted = start.width - (axis === 'x' ? inwardX : inwardY);
             el._width = Math.max(minWidth, Math.min(maxWidth, wanted));
             el._height = el._width / aspect;
             canvas.style.width = `${el._width}px`;
@@ -1440,7 +1575,9 @@ const mount = () => {
         window.addEventListener('pointercancel', onUp);
     });
     host.appendChild(el);
+    applyCorner(el);
     mounted = el;
+    watchFlyout(el, workspace);
     wrapWorkspace(el, workspace);
 };
 
@@ -1484,6 +1621,10 @@ const initWorkspaceMinimap = () => {
         if (key === SETTING_WORKSPACE_MINIMAP) {
             if (value) tryMount();
             else unmount();
+        } else if (key === SETTING_WORKSPACE_MINIMAP_CORNER && mounted) {
+            applyCorner(mounted);
+            const workspace = getWorkspace();
+            if (workspace) draw(mounted, workspace, true);
         }
     });
 };
