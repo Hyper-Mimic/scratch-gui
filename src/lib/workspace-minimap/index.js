@@ -74,11 +74,11 @@ const injectStyle = () => {
     opacity: 0.85;
     transition: opacity 120ms ease;
     /* Two perpendicular diagonal stripes, one long and one short. */
-    --hm-resize-cursor: nesw-resize;
-    --hm-resize-angle: 45deg;
-    --hm-stripe-a-x: 3px;
+    --hm-resize-cursor: nwse-resize;
+    --hm-resize-angle: -45deg;
+    --hm-stripe-a-x: 0px;
     --hm-stripe-a-y: 4.5px;
-    --hm-stripe-b-x: 2px;
+    --hm-stripe-b-x: 5px;
     --hm-stripe-b-y: 7.5px;
 }
 .hm-workspace-minimap:hover {opacity: 1;}
@@ -94,20 +94,20 @@ const injectStyle = () => {
 }
 .hm-workspace-minimap[data-hm-corner="bottom-right"],
 .hm-workspace-minimap[data-hm-corner="top-right"] {
-    --hm-resize-cursor: nesw-resize;
-    --hm-resize-angle: 45deg;
-    --hm-stripe-a-x: 3px;
-    --hm-stripe-a-y: 4.5px;
-    --hm-stripe-b-x: 2px;
-    --hm-stripe-b-y: 7.5px;
-}
-.hm-workspace-minimap[data-hm-corner="bottom-left"],
-.hm-workspace-minimap[data-hm-corner="top-left"] {
     --hm-resize-cursor: nwse-resize;
     --hm-resize-angle: -45deg;
     --hm-stripe-a-x: 0px;
     --hm-stripe-a-y: 4.5px;
     --hm-stripe-b-x: 5px;
+    --hm-stripe-b-y: 7.5px;
+}
+.hm-workspace-minimap[data-hm-corner="bottom-left"],
+.hm-workspace-minimap[data-hm-corner="top-left"] {
+    --hm-resize-cursor: nesw-resize;
+    --hm-resize-angle: 45deg;
+    --hm-stripe-a-x: 3px;
+    --hm-stripe-a-y: 4.5px;
+    --hm-stripe-b-x: 2px;
     --hm-stripe-b-y: 7.5px;
 }
 .hm-workspace-minimap canvas {
