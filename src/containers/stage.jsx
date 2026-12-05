@@ -18,6 +18,11 @@ import {
 } from '../reducers/color-picker';
 
 import {setHighQualityPenState} from '../reducers/tw';
+import {
+    getSetting,
+    onSettingsChange,
+    SETTING_FAST_PROJECT_LOADING
+} from '../lib/hypermimic-settings.js';
 
 const colorPickerRadius = 20;
 const dragThreshold = 3; // Same as the block drag threshold
@@ -32,6 +37,7 @@ class Stage extends React.Component {
     constructor (props) {
         super(props);
         bindAll(this, [
+            'applyLazySVGRasterization',
             'attachMouseEvents',
             'cancelMouseDownTimeout',
             'detachMouseEvents',
@@ -97,6 +103,7 @@ class Stage extends React.Component {
             this.props.vm.renderer.on('UseHighQualityRenderChanged', this.props.onHighQualityPenChanged);
         }
         this.props.vm.attachV2BitmapAdapter(new V2BitmapAdapter());
+        this.applyLazySVGRasterization();
     }
     componentDidMount () {
         this.attachRectEvents();
@@ -117,6 +124,11 @@ class Stage extends React.Component {
         }
         this.watchDevicePixelRatio();
         this.props.vm.runtime.addListener('QUESTION', this.questionListener);
+        this.unsubscribeLazyRasterization = onSettingsChange((key, value) => {
+            if (key === SETTING_FAST_PROJECT_LOADING) {
+                this.applyLazySVGRasterization(value);
+            }
+        });
     }
     shouldComponentUpdate (nextProps, nextState) {
         return this.props.stageSize !== nextProps.stageSize ||
@@ -153,6 +165,16 @@ class Stage extends React.Component {
         this.unwatchDevicePixelRatio();
         this.stopColorPickingLoop();
         this.props.vm.runtime.removeListener('QUESTION', this.questionListener);
+        if (this.unsubscribeLazyRasterization) {
+            this.unsubscribeLazyRasterization();
+            this.unsubscribeLazyRasterization = null;
+        }
+    }
+    applyLazySVGRasterization (value) {
+        const RendererClass = this.renderer && this.renderer.constructor;
+        if (!RendererClass || typeof RendererClass.setLazySVGRasterizationEnabled !== 'function') return;
+        const enabled = value === undefined ? getSetting(SETTING_FAST_PROJECT_LOADING) : !!value;
+        RendererClass.setLazySVGRasterizationEnabled(enabled);
     }
     questionListener (question) {
         this.setState({question: question});

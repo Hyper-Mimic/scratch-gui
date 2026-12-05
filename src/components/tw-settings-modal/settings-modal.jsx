@@ -424,7 +424,7 @@ const messages = defineMessages({
         id: 'hm.settingsModal.fastProjectLoading'
     },
     fastProjectLoadingHelp: {
-        defaultMessage: 'Makes large projects open faster by inflating and parsing project.json with native browser APIs and validating it with schemas compiled once. Turn this off to use the original, more forgiving parser if a project will not open. Takes effect the next time you open a project.',
+        defaultMessage: 'Speeds up opening large projects with native inflate/JSON parsing, deferred SVG costume decoding, and frame-by-frame block workspace filling. Turn this off to use the original, more compatible loading path if a project will not open. Takes effect the next time you open a project.',
         description: 'Optimize project loading setting help',
         id: 'hm.settingsModal.fastProjectLoadingHelp'
     },

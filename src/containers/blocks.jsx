@@ -53,6 +53,7 @@ import {onPaletteResizeChange} from '../lib/resize-palette/index.js';
 import {
     getSetting,
     onSettingsChange,
+    SETTING_FAST_PROJECT_LOADING,
     SETTING_VIEWPORT_CULLING,
     SETTING_BOX_SELECT,
     SETTING_DROPDOWN_HIDE_ANIMATION,
@@ -118,6 +119,136 @@ const DroppableBlocks = DropAreaHOC([
     DragConstants.BACKPACK_CODE
 ])(BlocksComponent);
 
+// Fast workspace fill (HyperMimic "Optimize project loading"): the VM emits the
+// list of top-level scripts without serializing them. The GUI then builds one
+// script (or 120-link piece of a huge script) per frame and shows placeholders
+// where the rest will land.
+const FAST_FILL_SINGLE_SCRIPT_LIMIT = 600;
+const FAST_FILL_PIECE_LINKS = 200;
+const FAST_FILL_PIECES_PER_FRAME = 3;
+const FAST_FILL_FRAME_BUDGET_MS = 9;
+const FAST_FILL_SKELETON_NS = 'http://www.w3.org/2000/svg';
+
+const fastFillCountBlocks = (blocks, rootId) => {
+    const all = blocks && blocks._blocks;
+    if (!all || !all[rootId]) return 0;
+    let count = 0;
+    const seen = new Set();
+    const stack = [rootId];
+    while (stack.length > 0) {
+        const id = stack.pop();
+        if (!id || seen.has(id) || !all[id]) continue;
+        seen.add(id);
+        count++;
+        const block = all[id];
+        if (block.next) stack.push(block.next);
+        for (const input of Object.values(block.inputs || {})) {
+            if (input.block) stack.push(input.block);
+            if (input.shadow && input.shadow !== input.block) stack.push(input.shadow);
+        }
+    }
+    return count;
+};
+
+const fastFillCategoryColor = opcode => {
+    const prefix = String(opcode || '').split('_')[0];
+    switch (prefix) {
+    case 'looks': return '--looks-secondary';
+    case 'sound': return '--sound-primary';
+    case 'control': return '--control-primary';
+    case 'event': return '--red-primary';
+    case 'sensing': return '--extensions-primary';
+    case 'operator': return '--extensions-tertiary';
+    case 'pen': return '--pen-primary';
+    case 'data': return '--data-primary';
+    case 'procedures': return '--control-primary';
+    default: return '--motion-primary';
+    }
+};
+
+class FastFillSkeleton {
+    constructor (workspace) {
+        this.workspace = workspace;
+        this.boxes = new Map();
+        this.elements = new Map();
+        this.layer = null;
+    }
+
+    show (boxes) {
+        this.boxes.clear();
+        for (const box of boxes) this.boxes.set(box.id, box);
+        this.sync();
+    }
+
+    remove (id) {
+        this.boxes.delete(id);
+        const element = this.elements.get(id);
+        if (element) {
+            element.parentNode && element.parentNode.removeChild(element);
+            this.elements.delete(id);
+        }
+        if (this.boxes.size === 0) this.clear();
+    }
+
+    clear () {
+        this.boxes.clear();
+        this.elements.clear();
+        if (this.layer && this.layer.parentNode) this.layer.parentNode.removeChild(this.layer);
+        this.layer = null;
+    }
+
+    ensureLayer () {
+        const canvas = this.workspace && typeof this.workspace.getCanvas === 'function' ?
+            this.workspace.getCanvas() : null;
+        if (!canvas) return null;
+        if (this.layer && this.layer.parentNode === canvas) return this.layer;
+        this.layer = document.createElementNS(FAST_FILL_SKELETON_NS, 'g');
+        this.layer.setAttribute('pointer-events', 'none');
+        this.layer.setAttribute('aria-hidden', 'true');
+        canvas.insertBefore(this.layer, canvas.firstChild);
+        return this.layer;
+    }
+
+    sync () {
+        const layer = this.ensureLayer();
+        if (!layer) return;
+        const still = typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        for (const [id, box] of this.boxes) {
+            let element = this.elements.get(id);
+            if (!element) {
+                element = document.createElementNS(FAST_FILL_SKELETON_NS, 'g');
+                const rect = document.createElementNS(FAST_FILL_SKELETON_NS, 'rect');
+                rect.setAttribute('rx', '8');
+                rect.setAttribute('ry', '8');
+                rect.setAttribute('opacity', '0.16');
+                rect.style.fill = `var(${box.color})`;
+                if (!still) {
+                    const animate = document.createElementNS(FAST_FILL_SKELETON_NS, 'animate');
+                    animate.setAttribute('attributeName', 'opacity');
+                    animate.setAttribute('values', '0.10;0.22;0.10');
+                    animate.setAttribute('dur', '1.8s');
+                    animate.setAttribute('repeatCount', 'indefinite');
+                    rect.appendChild(animate);
+                }
+                element.appendChild(rect);
+                layer.appendChild(element);
+                this.elements.set(id, element);
+            }
+            element.setAttribute('transform', `translate(${box.x}, ${box.y})`);
+            const rect = element.firstChild;
+            rect.setAttribute('width', String(box.w));
+            rect.setAttribute('height', String(box.h));
+        }
+        for (const [id, element] of this.elements) {
+            if (!this.boxes.has(id)) {
+                element.parentNode && element.parentNode.removeChild(element);
+                this.elements.delete(id);
+            }
+        }
+    }
+}
+
 class Blocks extends React.Component {
     constructor (props) {
         super(props);
@@ -137,6 +268,7 @@ class Blocks extends React.Component {
         installMonitorStyleMenu(this.ScratchBlocks, props.vm);
 
         bindAll(this, [
+            '_cancelFastFill',
             'attachVM',
             'captureFrames',
             'detachVM',
@@ -183,6 +315,7 @@ class Blocks extends React.Component {
         this._dragPointerId = null;
         this._unsubscribeWorkspaceDrag = null;
         this._unsubscribeSettings = null;
+        this._fastFill = null;
         this._metricsTimeout = null;
         this._unsubscribePaletteResize = null;
     }
@@ -237,6 +370,9 @@ class Blocks extends React.Component {
         workspaceConfig.frames = getSetting(SETTING_ALLOW_FRAMES);
         this.workspace = this.ScratchBlocks.inject(this.blocks, workspaceConfig);
         AddonHooks.blocklyWorkspace = this.workspace;
+        if (typeof this.props.vm.setBatchWorkspaceUpdate === 'function') {
+            this.props.vm.setBatchWorkspaceUpdate(getSetting(SETTING_FAST_PROJECT_LOADING));
+        }
 
         // Register buttons under new callback keys for creating variables,
         // lists, and procedures from extensions.
@@ -331,6 +467,16 @@ class Blocks extends React.Component {
                 this.workspace.options.hasBoxSelect = value;
             } else if (key === SETTING_ALLOW_FRAMES) {
                 this.workspace.options.frames = value;
+            } else if (key === SETTING_FAST_PROJECT_LOADING) {
+                if (typeof this.props.vm.setBatchWorkspaceUpdate === 'function') {
+                    this.props.vm.setBatchWorkspaceUpdate(value);
+                }
+                // Turning the setting off mid-fill must not leave a half-built
+                // workspace behind; rebuild it with the original path.
+                if (!value) {
+                    this._cancelFastFill();
+                    if (typeof this.props.vm.refreshWorkspace === 'function') this.props.vm.refreshWorkspace();
+                }
             }
         });
 
@@ -407,6 +553,7 @@ class Blocks extends React.Component {
         }
     }
     componentWillUnmount () {
+        this._cancelFastFill();
         this.detachVM();
         this.unmounted = true;
         this.workspace.dispose();
@@ -691,6 +838,21 @@ class Blocks extends React.Component {
             return;
         }
 
+        // Batched fill keeps the editor responsive while a sprite with tens of
+        // thousands of blocks is being built. Fall back to the original path if
+        // the VM does not provide per-script XML (older VM or setting off).
+        if (data && Array.isArray(data.scripts) &&
+            getSetting(SETTING_FAST_PROJECT_LOADING) &&
+            this.props.vm.editingTarget && this.props.vm.editingTarget.blocks &&
+            typeof this.props.vm.editingTarget.blocks.blockToXMLPieces === 'function') {
+            this.fillWorkspaceInSlices(data);
+            // fillWorkspaceInSlices already dispatches the new toolbox XML.
+            // Calling updateToolbox() here would rebuild the flyout from the
+            // *old* props.toolboxXML (React has not committed the dispatch
+            // yet), creating blocks whose extension menus return no items.
+            return;
+        }
+
         // When we change sprites, update the toolbox to have the new sprite's blocks
         const toolboxXML = this.getToolboxXML();
         if (toolboxXML) {
@@ -755,6 +917,187 @@ class Blocks extends React.Component {
         // workspace to be 'undone' here.
         this.workspace.clearUndo();
     }
+    _cancelFastFill () {
+        const fill = this._fastFill;
+        if (!fill) return;
+        this._fastFill = null;
+        if (fill.frame) cancelAnimationFrame(fill.frame);
+        if (fill.timer) clearTimeout(fill.timer);
+        if (fill.skeleton) fill.skeleton.clear();
+        if (fill.restoreListeners) fill.restoreListeners();
+    }
+
+    /**
+     * Rebuild a workspace one script at a time. The VM has already serialized
+     * variables and comments into `data.xml`; block XML is produced lazily from
+     * the editing target when each script is about to be inserted.
+     * @param {object} data workspaceUpdate payload from the VM
+     */
+    fillWorkspaceInSlices (data) {
+        this._cancelFastFill();
+        const vm = this.props.vm;
+        const target = vm.editingTarget;
+        const workspace = this.workspace;
+        if (!target || !target.blocks || !workspace || !this.ScratchBlocks) return;
+
+        this._flyoutXYLastWrite = 0;
+        const toolboxXML = this.getToolboxXML();
+        if (toolboxXML) this.props.updateToolboxState(toolboxXML);
+        if (target && !this.props.workspaceMetrics.targets[target.id]) this.updateWorkspaceMetrics_(true);
+
+        workspace.removeChangeListener(this.captureFrames);
+        workspace.removeChangeListener(vm.blockListener);
+        let listenersAttached = false;
+        const restoreListeners = () => {
+            if (listenersAttached) return;
+            listenersAttached = true;
+            workspace.addChangeListener(vm.blockListener);
+            workspace.addChangeListener(this.captureFrames);
+        };
+
+        const cullingEnabled = getSetting(SETTING_VIEWPORT_CULLING);
+        if (cullingEnabled && typeof workspace.setViewportCullingEnabled === 'function') {
+            workspace.setViewportCullingEnabled(false);
+        }
+        try {
+            const dom = this.ScratchBlocks.Xml.textToDom(data.xml);
+            this.ScratchBlocks.Xml.clearWorkspaceAndLoadFromXml(dom, workspace);
+        } catch (error) {
+            if (error.message) error.message = `Workspace Update Error: ${error.message}`;
+            log.error(error);
+        }
+        if (cullingEnabled && typeof workspace.setViewportCullingEnabled === 'function') {
+            workspace.setViewportCullingEnabled(true);
+        }
+
+        if (target && this.props.workspaceMetrics.targets[target.id]) {
+            const {scrollX, scrollY, scale} = this.props.workspaceMetrics.targets[target.id];
+            workspace.scrollX = scrollX;
+            workspace.scrollY = scrollY;
+            workspace.setScale(scale);
+            workspace.resize();
+        }
+
+        const allBlocks = target.blocks._blocks || {};
+        const metrics = workspace.getMetrics && workspace.getMetrics();
+        const scale = workspace.scale || 1;
+        const view = metrics && metrics.viewWidth > 0 && metrics.viewHeight > 0 ? {
+            l: metrics.viewLeft / scale,
+            t: metrics.viewTop / scale,
+            r: (metrics.viewLeft + metrics.viewWidth) / scale,
+            b: (metrics.viewTop + metrics.viewHeight) / scale
+        } : null;
+        const cx = view ? (view.l + view.r) / 2 : 0;
+        const cy = view ? (view.t + view.b) / 2 : 0;
+        const items = (data.scripts || []).map(script => {
+            const root = allBlocks[script.id];
+            const count = fastFillCountBlocks(target.blocks, script.id);
+            return {
+                id: script.id,
+                x: typeof script.x === 'number' ? script.x : (root && root.x) || 0,
+                y: typeof script.y === 'number' ? script.y : (root && root.y) || 0,
+                count,
+                color: fastFillCategoryColor(root && root.opcode)
+            };
+        }).filter(item => item.count > 0);
+        items.sort((a, b) => {
+            if (view) {
+                const da = (a.x - cx) ** 2 + (a.y - cy) ** 2;
+                const db = (b.x - cx) ** 2 + (b.y - cy) ** 2;
+                if (da !== db) return da - db;
+            }
+            return a.id.localeCompare(b.id);
+        });
+
+        const skeleton = new FastFillSkeleton(workspace);
+        skeleton.show(items.map(item => ({
+            id: item.id,
+            x: item.x,
+            y: item.y,
+            w: 240,
+            h: Math.min(6000, Math.max(48, item.count * 48)),
+            color: item.color
+        })));
+
+        const fill = {
+            frame: 0,
+            timer: 0,
+            skeleton,
+            restoreListeners
+        };
+        this._fastFill = fill;
+
+        const insertScript = item => {
+            const pieces = item.count > FAST_FILL_SINGLE_SCRIPT_LIMIT ?
+                target.blocks.blockToXMLPieces(item.id, target.comments, FAST_FILL_PIECE_LINKS) :
+                [target.blocks.blockToXML(item.id, target.comments)];
+            const before = new Set(workspace.getTopBlocks(false).map(block => block.id));
+            let previous = null;
+            try {
+                for (const xml of pieces) {
+                    if (!xml) continue;
+                    const holder = this.ScratchBlocks.Xml.textToDom(
+                        `<xml xmlns="http://www.w3.org/1999/xhtml">${xml}</xml>`
+                    );
+                    const ids = this.ScratchBlocks.Xml.domToWorkspace(holder, workspace);
+                    const block = workspace.getBlockById(ids[0]);
+                    if (!block) throw new Error(`Failed to create script ${item.id}`);
+                    if (previous) {
+                        const socket = previous.nextConnection;
+                        if (!socket || socket.isConnected() || !block.previousConnection) {
+                            throw new Error(`Failed to join script ${item.id}`);
+                        }
+                        socket.connect(block.previousConnection);
+                    }
+                    previous = block;
+                }
+            } catch (error) {
+                for (const block of workspace.getTopBlocks(false)) {
+                    if (!before.has(block.id)) block.dispose(false);
+                }
+                throw error;
+            }
+            workspace.queueIntersectionCheck && workspace.queueIntersectionCheck();
+        };
+
+        const finish = () => {
+            if (this._fastFill !== fill) return;
+            this._fastFill = null;
+            fill.skeleton.clear();
+            restoreListeners();
+            workspace.clearUndo();
+            workspace.queueIntersectionCheck && workspace.queueIntersectionCheck();
+        };
+
+        const step = () => {
+            if (this._fastFill !== fill || this.unmounted) return;
+            fill.frame = 0;
+            if (this._workspaceDragging) {
+                fill.timer = setTimeout(step, 60);
+                return;
+            }
+            const started = performance.now();
+            let inserted = 0;
+            while (items.length > 0 && inserted < FAST_FILL_PIECES_PER_FRAME &&
+                performance.now() - started < FAST_FILL_FRAME_BUDGET_MS) {
+                const item = items.shift();
+                try {
+                    insertScript(item);
+                } catch (error) {
+                    log.error(`Workspace Fast Fill Error: ${error.message}`);
+                }
+                skeleton.remove(item.id);
+                inserted++;
+            }
+            if (items.length > 0) {
+                fill.frame = requestAnimationFrame(step);
+            } else {
+                finish();
+            }
+        };
+        fill.frame = requestAnimationFrame(step);
+    }
+
     /**
      * Add blocks to the live workspace without touching what is already there.
      * The VM has already created these blocks, so its change listener is detached while Blockly
