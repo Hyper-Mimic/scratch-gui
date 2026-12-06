@@ -713,6 +713,10 @@ class Blocks extends React.Component {
         // and re-renders TargetPane's whole subtree. Stay quiet until the pointer is released --
         // updateWorkspaceMetrics_(true) then flushes the final scroll position once.
         if (this._workspaceDragging && !force) return;
+        // A batched fill adds scripts over many frames; each insertion runs
+        // scrollbar.resize() -> translate(), so an O(1) snapshot here would be
+        // from a half-built workspace. finish() records the final position.
+        if (this._fastFill) return;
         const target = this.props.vm.editingTarget;
         if (target && target.id) {
             // Dispatch updateMetrics later, since onWorkspaceMetricsChange may be (very indirectly)
@@ -733,19 +737,31 @@ class Blocks extends React.Component {
             }, 0);
         }
     }
+    // Fast project loading lets the VM start stepping before every block has been injected into
+    // the workspace. Blockly throws on a missing id; that exception propagates synchronously out
+    // of emit() and truncates VM._step, skipping every addon's post-step hook. Glows are recomputed
+    // every frame, so dropping one frame's glow is harmless -- just never let the throw escape.
+    hasWorkspaceBlock_ (id) {
+        return !!(this.workspace && this.workspace.getBlockById && this.workspace.getBlockById(id));
+    }
     onScriptGlowOn (data) {
+        if (!this.hasWorkspaceBlock_(data.id)) return;
         this.workspace.glowStack(data.id, true);
     }
     onScriptGlowOff (data) {
+        if (!this.hasWorkspaceBlock_(data.id)) return;
         this.workspace.glowStack(data.id, false);
     }
     onBlockGlowOn (data) {
+        if (!this.hasWorkspaceBlock_(data.id)) return;
         this.workspace.glowBlock(data.id, true);
     }
     onBlockGlowOff (data) {
+        if (!this.hasWorkspaceBlock_(data.id)) return;
         this.workspace.glowBlock(data.id, false);
     }
     onVisualReport (data) {
+        if (!this.hasWorkspaceBlock_(data.id)) return;
         this.workspace.reportValue(data.id, data.value);
     }
     getToolboxXML () {
@@ -935,6 +951,12 @@ class Blocks extends React.Component {
      */
     fillWorkspaceInSlices (data) {
         this._cancelFastFill();
+        // Discard any pending metrics write from before the fill so a snapshot
+        // taken against the soon-to-be-cleared workspace cannot win the race.
+        if (this._metricsTimeout) {
+            clearTimeout(this._metricsTimeout);
+            this._metricsTimeout = null;
+        }
         const vm = this.props.vm;
         const target = vm.editingTarget;
         const workspace = this.workspace;
@@ -943,7 +965,6 @@ class Blocks extends React.Component {
         this._flyoutXYLastWrite = 0;
         const toolboxXML = this.getToolboxXML();
         if (toolboxXML) this.props.updateToolboxState(toolboxXML);
-        if (target && !this.props.workspaceMetrics.targets[target.id]) this.updateWorkspaceMetrics_(true);
 
         workspace.removeChangeListener(this.captureFrames);
         workspace.removeChangeListener(vm.blockListener);
@@ -1034,14 +1055,20 @@ class Blocks extends React.Component {
             const before = new Set(workspace.getTopBlocks(false).map(block => block.id));
             let previous = null;
             try {
-                for (const xml of pieces) {
-                    if (!xml) continue;
+                for (const piece of pieces) {
+                    if (!piece) continue;
+                    // A split can start at a shadow link in the next chain, but
+                    // domToWorkspace refuses a top-level <shadow> and silently
+                    // creates nothing. Treat the piece root as a normal block;
+                    // nested shadows stay untouched.
+                    const xml = piece.replace(/^(\s*)<shadow(\s|>)/, '$1<block$2')
+                        .replace(/<\/shadow>(\s*)$/, '</block>$1');
                     const holder = this.ScratchBlocks.Xml.textToDom(
                         `<xml xmlns="http://www.w3.org/1999/xhtml">${xml}</xml>`
                     );
                     const ids = this.ScratchBlocks.Xml.domToWorkspace(holder, workspace);
-                    const block = workspace.getBlockById(ids[0]);
-                    if (!block) throw new Error(`Failed to create script ${item.id}`);
+                    const block = ids.length ? workspace.getBlockById(ids[0]) : null;
+                    if (!block) throw new Error(`Failed to create script ${item.id}: ${piece.slice(0, 160)}`);
                     if (previous) {
                         const socket = previous.nextConnection;
                         if (!socket || socket.isConnected() || !block.previousConnection) {
@@ -1065,6 +1092,13 @@ class Blocks extends React.Component {
             this._fastFill = null;
             fill.skeleton.clear();
             restoreListeners();
+            // Record the viewport only now that every script is in the workspace.
+            // Bootstrapping at the start of the fill captured the empty workspace's
+            // scroll position, which made this target's default view differ from a
+            // normal one-shot load.
+            if (target && !this.props.workspaceMetrics.targets[target.id]) {
+                this.updateWorkspaceMetrics_(true);
+            }
             workspace.clearUndo();
             workspace.queueIntersectionCheck && workspace.queueIntersectionCheck();
         };
