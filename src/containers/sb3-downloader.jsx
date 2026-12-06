@@ -95,8 +95,9 @@ class SB3Downloader extends React.Component {
         if (!this.props.canSaveProject) {
             return;
         }
+        let handle;
         try {
-            const handle = await this.props.showSaveFilePicker({
+            handle = await this.props.showSaveFilePicker({
                 suggestedName: this.props.projectFilename,
                 types: [
                     {
@@ -108,6 +109,17 @@ class SB3Downloader extends React.Component {
                 ],
                 excludeAcceptAllOption: true
             });
+        } catch (e) {
+            // Only the picker itself may fall back to a download: the user
+            // picked "Save as", so a fresh .sb3 is still a useful result.
+            if (e && e.name === 'NotAllowedError') {
+                this.downloadProject();
+                return;
+            }
+            this.handleSaveError(e);
+            return;
+        }
+        try {
             await this.saveToHandle(handle);
             this.props.onSetFileHandle(handle);
             const title = getProjectTitleFromFilename(handle.name);
@@ -122,6 +134,9 @@ class SB3Downloader extends React.Component {
         try {
             await this.saveToHandle(this.props.fileHandle);
         } catch (e) {
+            // Never turn a failed overwrite into a download: the user asked to
+            // replace that exact file, and a download silently leaves the
+            // original untouched while adding a duplicate.
             this.handleSaveError(e);
         }
     }
@@ -239,14 +254,6 @@ class SB3Downloader extends React.Component {
     handleSaveError (e) {
         // AbortError can happen when someone cancels the file selector dialog
         if (e && e.name === 'AbortError') {
-            return;
-        }
-        // The File System Access picker can be rejected by the browser / platform
-        // (no user activation, permissions policy, unsupported context). That is
-        // not a project save failure: fall back to the ordinary blob download so
-        // "Save as" still produces the .sb3 instead of a "could not save" alert.
-        if (e && e.name === 'NotAllowedError') {
-            this.downloadProject();
             return;
         }
         log.error(e);
