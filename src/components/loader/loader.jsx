@@ -73,17 +73,26 @@ class LoaderComponent extends React.Component {
         };
     }
     componentDidMount () {
+        // Keep the exact instances we subscribed to. The vm prop can be swapped
+        // while this component stays mounted; unsubscribing from the new one would
+        // leave the old listeners alive and hit MaxListenersExceededWarning.
+        this._subscribedVM = this.props.vm;
+        this._subscribedRuntime = this.props.vm.runtime;
         this.handleAssetProgress(
-            this.props.vm.runtime.finishedAssetRequests,
-            this.props.vm.runtime.totalAssetRequests
+            this._subscribedRuntime.finishedAssetRequests,
+            this._subscribedRuntime.totalAssetRequests
         );
-        this.props.vm.on('ASSET_PROGRESS', this.handleAssetProgress);
-        this.props.vm.runtime.on('PROJECT_LOADED', this.handleProjectLoaded);
+        this._subscribedVM.on('ASSET_PROGRESS', this.handleAssetProgress);
+        this._subscribedRuntime.on('PROJECT_LOADED', this.handleProjectLoaded);
         this.unsubscribeSettings = onSettingsChange(this.handleSettingsChange);
     }
     componentWillUnmount () {
-        this.props.vm.off('ASSET_PROGRESS', this.handleAssetProgress);
-        this.props.vm.runtime.off('PROJECT_LOADED', this.handleProjectLoaded);
+        if (this._subscribedVM) {
+            this._subscribedVM.off('ASSET_PROGRESS', this.handleAssetProgress);
+            this._subscribedRuntime.off('PROJECT_LOADED', this.handleProjectLoaded);
+            this._subscribedVM = null;
+            this._subscribedRuntime = null;
+        }
         if (this.unsubscribeSettings) {
             this.unsubscribeSettings();
             this.unsubscribeSettings = null;
