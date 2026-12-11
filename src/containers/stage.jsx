@@ -415,8 +415,8 @@ class Stage extends React.Component {
         const coordinates = {
             x: rendererPosition[0],
             y: rendererPosition[1],
-            canvasWidth: this.canvas.clientWidth || this.rect.width,
-            canvasHeight: this.canvas.clientHeight || this.rect.height
+            canvasWidth: (this.rendererSize && this.rendererSize.width) || this.rect.width,
+            canvasHeight: (this.rendererSize && this.rendererSize.height) || this.rect.height
         };
         this.props.vm.postIOData('mouse', coordinates);
     }
@@ -434,8 +434,8 @@ class Stage extends React.Component {
             button: e.button,
             x: rendererPosition[0],
             y: rendererPosition[1],
-            canvasWidth: this.canvas.clientWidth || this.rect.width,
-            canvasHeight: this.canvas.clientHeight || this.rect.height,
+            canvasWidth: (this.rendererSize && this.rendererSize.width) || this.rect.width,
+            canvasHeight: (this.rendererSize && this.rendererSize.height) || this.rect.height,
             wasDragged: this.state.isDragging
         };
         if (this.state.isDragging) {
@@ -487,8 +487,8 @@ class Stage extends React.Component {
                 button: e.button,
                 x: rendererPosition[0],
                 y: rendererPosition[1],
-                canvasWidth: this.canvas.clientWidth || this.rect.width,
-                canvasHeight: this.canvas.clientHeight || this.rect.height
+                canvasWidth: (this.rendererSize && this.rendererSize.width) || this.rect.width,
+                canvasHeight: (this.rendererSize && this.rendererSize.height) || this.rect.height
             };
             this.props.vm.postIOData('mouse', data);
             if (isTouchEvent && e.preventDefault) {
