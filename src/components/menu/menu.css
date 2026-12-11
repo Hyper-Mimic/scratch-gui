@@ -31,14 +31,30 @@
     position: relative;
 }
 
-.menu-item.active,
-.menu-item:hover,
-.menu-item.expanded {
+.menu-item.active:not(.disabledItem),
+.menu-item.expanded:not(.disabledItem) {
+    background-color: $ui-black-transparent;
+}
+
+.menu-item.hoverable:hover {
     background-color: $ui-black-transparent;
 }
 
 .menu-item.hoverable {
     cursor: pointer;
+}
+
+/* Disabled items keep their dimmed appearance from the caller's class, but
+   never gain a pointer cursor or a hover/active fill. Theme addons inject
+   their own `[class*="menu_menu-item_"]:hover` rule, so those selectors
+   exclude this class too (see custom-editor-theme/experimental_editor.css). */
+.menu-item.disabledItem {
+    cursor: default;
+    /* Addon userstyles (e.g. custom-editor-theme) inject their own
+       `[class*="menu_menu-item_"]:hover` with higher specificity; the source
+       selector is patched too, but !important keeps disabled rows clean even
+       if an addon copy was loaded before that patch. */
+    background-color: transparent !important;
 }
 
 .menu-section {

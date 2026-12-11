@@ -20,7 +20,7 @@ const GuiThemeMenu = ({
 }) => {
     const addonEnabled = SettingsStore.getAddonEnabled('custom-editor-theme');
     return (
-    <MenuItem>
+    <MenuItem disabled={addonEnabled}>
         <div
             className={classNames(styles.option, {[styles.disabled]: addonEnabled})}
             // eslint-disable-next-line react/jsx-no-bind

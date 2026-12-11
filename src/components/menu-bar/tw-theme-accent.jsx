@@ -81,7 +81,10 @@ ColorIcon.propTypes = {
 };
 
 const AccentMenuItem = props => (
-    <MenuItem onClick={props.disabled ? null : props.onClick}>
+    <MenuItem
+        disabled={props.disabled}
+        onClick={props.disabled ? null : props.onClick}
+    >
         <div className={classNames(styles.option, {[styles.disabled]: props.disabled})}>
             <img
                 className={classNames(styles.check, {[styles.selected]: props.isSelected})}

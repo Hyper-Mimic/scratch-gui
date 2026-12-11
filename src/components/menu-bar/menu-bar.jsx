@@ -734,6 +734,7 @@ class MenuBar extends React.Component {
                                     <DeletionRestorer>{(handleRestore, {restorable, deletedItem}) => (
                                         <MenuItem
                                             className={classNames({[styles.disabled]: !restorable})}
+                                            disabled={!restorable}
                                             onClick={this.handleRestoreOption(handleRestore)}
                                         >
                                             {this.restoreOptionMessage(deletedItem)}
@@ -787,6 +788,7 @@ class MenuBar extends React.Component {
                                     <CloudVariablesToggler>{(toggleCloudVariables, {enabled, canUseCloudVariables}) => (
                                         <MenuItem
                                             className={classNames({[styles.disabled]: !canUseCloudVariables})}
+                                            disabled={!canUseCloudVariables}
                                             onClick={toggleCloudVariables}
                                         >
                                             {canUseCloudVariables ? (

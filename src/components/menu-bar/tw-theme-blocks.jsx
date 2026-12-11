@@ -62,7 +62,10 @@ ThemeIcon.propTypes = {
 };
 
 const ThemeMenuItem = ({id, disabled, isSelected, onClick}) => (
-    <MenuItem onClick={disabled ? null : onClick}>
+    <MenuItem
+        disabled={disabled}
+        onClick={disabled ? null : onClick}
+    >
         <div className={classNames(styles.option, {[styles.disabled]: disabled})}>
             <img
                 width={15}

@@ -130,12 +130,14 @@
 }
 [class*="menu-bar_menu-bar-item_"][class*="menu-bar_active_"],
 [class*="menu-bar_menu-bar-item_"][class*="menu-bar_hoverable_"]:hover,
-[class*="menu_menu-item_"][class*="menu_active_"],
+[class*="menu_menu-item_"][class*="menu_active_"]:not([class*="menu_disabledItem_"]),
 /* Menu-bar dropdown items only: the right-click menu's items are classed
    "context-menu_menu-item_<hash>", which contains the substring "menu_menu-item_", so without the
-   :not() this rule would also paint the GUI's right-click menu items with the menu-bar highlight. */
-[class*="menu_menu-item_"]:not([class*="context-menu_"]):hover,
-[class*="menu_menu-item_"][class*="menu_expanded_"] {
+   :not() this rule would also paint the GUI's right-click menu items with the menu-bar highlight.
+   Disabled items are excluded too: the base stylesheet removes their hover/active fill, and this
+   userstyle would otherwise reintroduce it with higher specificity. */
+[class*="menu_menu-item_"]:not([class*="context-menu_"]):not([class*="menu_disabledItem_"]):hover,
+[class*="menu_menu-item_"][class*="menu_expanded_"]:not([class*="menu_disabledItem_"]) {
   background-color: var(--customEditorTheme-menuBar-border);
 }
 [class*="menu_submenu_"] > [class*="menu_menu_"] {
@@ -464,7 +466,7 @@
    item's own stylesheet sets border-color on :hover with the same specificity. */
 .blocklyWidgetDiv .goog-menuitem-highlight,
 .blocklyWidgetDiv .goog-menuitem-hover,
-[class*="context-menu_menu-item_"]:hover {
+[class*="context-menu_menu-item_"]:not([aria-disabled="true"]):hover {
   border-color: var(--customEditorTheme-input-divider) !important;
 }
 /* The hex colour pickers draw their ring on the FRAME rather than the input, so neither rule above

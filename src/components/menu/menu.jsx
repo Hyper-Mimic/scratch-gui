@@ -65,27 +65,38 @@ Submenu.propTypes = {
 const MenuItem = ({
     children,
     className,
+    disabled = false,
     expanded = false,
     onClick,
     id
-}) => (
-    <li
-        className={classNames(
-            styles.menuItem,
-            styles.hoverable,
-            className,
-            {[styles.expanded]: expanded}
-        )}
-        onClick={onClick}
-        id={id}
-    >
-        {children}
-    </li>
-);
+}) => {
+    // The old API marks disabled items with the menu bar's (hashed) `disabled`
+    // class. Keep recognising it so callers that only pass className still get
+    // the non-interactive cursor and no hover fill.
+    const isDisabled = disabled || /disabled/.test(className || '');
+    return (
+        <li
+            className={classNames(
+                styles.menuItem,
+                className,
+                {
+                    [styles.hoverable]: !isDisabled,
+                    [styles.disabledItem]: isDisabled,
+                    [styles.expanded]: expanded
+                }
+            )}
+            onClick={onClick}
+            id={id}
+        >
+            {children}
+        </li>
+    );
+};
 
 MenuItem.propTypes = {
     children: PropTypes.node,
     className: PropTypes.string,
+    disabled: PropTypes.bool,
     expanded: PropTypes.bool,
     onClick: PropTypes.func
 };
