@@ -3,6 +3,7 @@ import done from './done.svg';
 import undone from './undone.svg';
 import edit from './edit.svg';
 import remove from './remove.svg';
+import deleteIcon from './delete.svg';
 // 工具箱按钮的图标：显式走 url-loader，保证无论体积都被内联成 base64 data URI
 import toolboxIcon from '!url-loader?{"esModule":false}!./check-correct.svg';
 // 跨插件单弹窗守卫：打开本插件弹窗时关闭其它插件的弹窗
@@ -146,6 +147,47 @@ export default async function ({addon, msg}) {
     let PROJECT_NAME = '';
     let selectedGroup = null;
     let currentRemove = null;
+    // Id of the task/group just created; consumed by the next view render.
+    let pendingEnterId = null;
+    // Id of the step whose done state just flipped; consumed by spawnSteps().
+    let toggledStepId = null;
+
+    // Keep every todo icon non-draggable even on engines that still fire
+    // dragstart for <img> with -webkit-user-drag:none.
+    document.addEventListener('dragstart', event => {
+        const target = event.target;
+        if (target instanceof HTMLImageElement &&
+            (target.closest('.sa-todo') || target.closest('.sa-todo-popup'))) {
+            event.preventDefault();
+        }
+    });
+
+    // Shrink-and-fade the row before saving/refreshing rebuilds the DOM.
+    // The timer is the fallback for reduced motion / missed transitionend.
+    const animateRemoval = (element, done) => {
+        const reduceMotion = typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduceMotion) {
+            done();
+            return;
+        }
+        element.style.height = `${element.getBoundingClientRect().height}px`;
+        element.classList.add('sa-removing');
+        void element.offsetHeight;
+        element.style.height = '0px';
+        let finished = false;
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            element.removeEventListener('transitionend', onEnd);
+            done();
+        };
+        const onEnd = e => {
+            if (e.target === element && e.propertyName === 'height') finish();
+        };
+        element.addEventListener('transitionend', onEnd);
+        setTimeout(finish, 300);
+    };
 
     addon.tab.traps.vm.runtime.on('PROJECT_LOADED', () => {
         try {
@@ -475,6 +517,9 @@ export default async function ({addon, msg}) {
             addStepButton.textContent = msg('new-step');
             full.appendChild(addStepButton);
 
+            // Id of the step just added in the editor; consumed by renderSteps.
+            let enteringStepId = null;
+
             const renderSteps = () => {
                 stepsList.innerHTML = '';
                 const color = levelOf(config.priority).color;
@@ -482,15 +527,27 @@ export default async function ({addon, msg}) {
                 config.steps.forEach((step, index) => {
                     const item = document.createElement('li');
                     item.className = 'sa-todo-modal-preview-steps-step';
+                    if (enteringStepId !== null && step.id === enteringStepId) {
+                        item.classList.add('sa-entering');
+                        enteringStepId = null;
+                    }
                     const stepRemove = document.createElement('button');
                     stepRemove.type = 'button';
-                    stepRemove.textContent = '×';
                     stepRemove.className = 'sa-todo-modal-preview-steps-step-remove';
                     stepRemove.style.backgroundColor = color;
-                    stepRemove.style.color = contrast;
+                    const stepRemoveIcon = document.createElement('img');
+                    stepRemoveIcon.draggable = false;
+                    stepRemoveIcon.src = deleteIcon;
+                    stepRemoveIcon.alt = '';
+                    stepRemoveIcon.className = 'sa-todo-modal-preview-steps-step-remove-icon';
+                    stepRemoveIcon.style.filter = `brightness(${contrast === '#000000' ? 0 : 1})`;
+                    stepRemove.appendChild(stepRemoveIcon);
                     stepRemove.onclick = () => {
-                        config.steps.splice(index, 1);
-                        renderSteps();
+                        animateRemoval(item, () => {
+                            const at = config.steps.findIndex(s => s.id === step.id);
+                            if (at >= 0) config.steps.splice(at, 1);
+                            renderSteps();
+                        });
                     };
                     const stepInput = document.createElement('input');
                     stepInput.className = 'sa-todo-modal-preview-steps-step-input';
@@ -534,7 +591,9 @@ export default async function ({addon, msg}) {
             };
 
             addStepButton.onclick = () => {
-                config.steps.push({id: generateId(), text: msg('new-step'), latest: true, done: false});
+                const step = {id: generateId(), text: msg('new-step'), latest: true, done: false};
+                enteringStepId = step.id;
+                config.steps.push(step);
                 renderSteps();
             };
             refreshPreview();
@@ -662,7 +721,10 @@ export default async function ({addon, msg}) {
                     }))
                 });
                 if (previous) list.tasks[list.tasks.indexOf(previous)] = record;
-                else list.tasks.push(record);
+                else {
+                    list.tasks.push(record);
+                    pendingEnterId = record.id;
+                }
             } else {
                 const previous = isNew ? null : list.groups.find(group => group.id === config.id);
                 const record = normalizeGroup({
@@ -672,7 +734,10 @@ export default async function ({addon, msg}) {
                     color: GROUP_COLORS[config.colorIndex] || GROUP_COLORS[0]
                 });
                 if (previous) list.groups[list.groups.indexOf(previous)] = record;
-                else list.groups.push(record);
+                else {
+                    list.groups.push(record);
+                    pendingEnterId = record.id;
+                }
                 const chosen = new Set(config.taskIds);
                 list.tasks.forEach(task => setTaskInGroup(task, record.id, chosen.has(task.id)));
             }
@@ -710,6 +775,10 @@ export default async function ({addon, msg}) {
             list.groups.forEach(group => {
                 const chip = document.createElement('div');
                 chip.className = 'sa-todo-group-chip';
+                if (pendingEnterId !== null && group.id === pendingEnterId) {
+                    chip.classList.add('sa-entering');
+                    pendingEnterId = null;
+                }
                 const active = selectedGroup === group.id;
                 chip.style.backgroundColor = group.color + (active ? '' : '60');
                 const contrast = getContrastColor(group.color);
@@ -723,6 +792,7 @@ export default async function ({addon, msg}) {
                 };
 
                 const editBtn = document.createElement('img');
+                editBtn.draggable = false;
                 editBtn.src = edit;
                 editBtn.className = 'sa-todo-group-action';
                 editBtn.title = msg('edit-group-title');
@@ -733,17 +803,20 @@ export default async function ({addon, msg}) {
                 };
 
                 const removeBtn = document.createElement('img');
+                removeBtn.draggable = false;
                 removeBtn.src = remove;
                 removeBtn.className = 'sa-todo-group-action';
                 removeBtn.title = msg('delete-group');
                 removeBtn.style.filter = `brightness(${contrast === '#000000' ? 0 : 1})`;
                 removeBtn.onclick = e => {
                     e.stopPropagation();
-                    const current = getTodoListContent();
-                    current.groups = current.groups.filter(item => item.id !== group.id);
-                    current.tasks.forEach(task => setTaskInGroup(task, group.id, false));
-                    if (selectedGroup === group.id) selectedGroup = null;
-                    saveTodoList(current);
+                    animateRemoval(chip, () => {
+                        const current = getTodoListContent();
+                        current.groups = current.groups.filter(item => item.id !== group.id);
+                        current.tasks.forEach(task => setTaskInGroup(task, group.id, false));
+                        if (selectedGroup === group.id) selectedGroup = null;
+                        saveTodoList(current);
+                    });
                 };
 
                 chip.append(btn, editBtn, removeBtn);
@@ -770,6 +843,10 @@ export default async function ({addon, msg}) {
 
                 const todoEle = document.createElement('li');
                 todoEle.className = 'sa-todo-list-ele';
+                if (pendingEnterId !== null && task.id === pendingEnterId) {
+                    todoEle.classList.add('sa-entering');
+                    pendingEnterId = null;
+                }
                 todoEle.style.backgroundColor = color + alpha;
 
                 const groupColors = (task.groupId || [])
@@ -803,11 +880,13 @@ export default async function ({addon, msg}) {
                 strike.style.textDecorationColor = textColor;
 
                 const doneBtn = document.createElement('img');
+                doneBtn.draggable = false;
                 doneBtn.src = task.done ? undone : done;
                 doneBtn.className = 'sa-todo-list-ele-done';
                 doneBtn.style.backgroundColor = color;
 
                 const editBtn = document.createElement('img');
+                editBtn.draggable = false;
                 editBtn.src = edit;
                 editBtn.className = 'sa-todo-list-ele-done';
                 editBtn.style.backgroundColor = color;
@@ -815,14 +894,17 @@ export default async function ({addon, msg}) {
                 editBtn.onclick = () => openEditorModal({mode: 'task', item: task});
 
                 const removeBtn = document.createElement('img');
+                removeBtn.draggable = false;
                 removeBtn.src = remove;
                 removeBtn.className = 'sa-todo-list-ele-done';
                 removeBtn.style.backgroundColor = color;
                 removeBtn.title = msg('delete');
                 removeBtn.onclick = () => {
-                    const current = getTodoListContent();
-                    current.tasks = current.tasks.filter(item => item.id !== task.id);
-                    saveTodoList(current);
+                    animateRemoval(todoEle, () => {
+                        const current = getTodoListContent();
+                        current.tasks = current.tasks.filter(item => item.id !== task.id);
+                        saveTodoList(current);
+                    });
                 };
 
                 const date = document.createElement('span');
@@ -859,11 +941,17 @@ export default async function ({addon, msg}) {
                             if (!!step.done !== needDone) return;
                             const stepItem = document.createElement('li');
                             stepItem.className = 'sa-todo-list-ele-steps-li';
+                            if (toggledStepId !== null && step.id === toggledStepId) {
+                                stepItem.classList.add('sa-toggling');
+                                toggledStepId = null;
+                            }
                             const stepDone = document.createElement('img');
+                            stepDone.draggable = false;
                             stepDone.src = needDone ? undone : done;
                             stepDone.className = 'sa-todo-list-ele-done';
                             stepDone.style.backgroundColor = color;
                             stepDone.onclick = () => {
+                                toggledStepId = step.id;
                                 updateTaskById(task.id, record => {
                                     const target = record.steps.find(item => item.id === step.id);
                                     if (target) target.done = !target.done;
@@ -889,6 +977,7 @@ export default async function ({addon, msg}) {
                 };
 
                 const dropdownBtn = document.createElement('img');
+                dropdownBtn.draggable = false;
                 dropdownBtn.src = dropdown;
                 dropdownBtn.className = 'sa-todo-list-ele-titleDiv-dropdown';
                 const refreshDropdown = () => {
@@ -939,6 +1028,10 @@ export default async function ({addon, msg}) {
         if (groupBar) scrollArea.appendChild(groupBar);
         scrollArea.appendChild(todoList);
         content.append(scrollArea, actions);
+        // A new task (or a just-toggled step) may be hidden by the active group
+        // filter; don't let a stale id animate it on an unrelated later render.
+        pendingEnterId = null;
+        toggledStepId = null;
         return content;
     };
 

@@ -1,6 +1,14 @@
 /* ============================================================
    TODO LIST
    ============================================================ */
+/* Icons in both the popup and the sidebar are UI controls, never drag sources. */
+.sa-todo img,
+.sa-todo-popup img {
+    -webkit-user-drag: none;
+    user-drag: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
 /* The whole panel scrolls (title, group bar, cards and buttons), so the list
    itself must not be a second scroll container. */
 .sa-todo-list {
@@ -51,6 +59,89 @@
 
 .sa-todo-list-ele:hover {
     border-color: var(--looks-secondary);
+}
+
+/* ===== 删除动画：高度收缩 + 淡出 ===== */
+.sa-todo-list-ele.sa-removing,
+.sa-todo-group-chip.sa-removing,
+.sa-todo-modal-preview-steps-step.sa-removing {
+    overflow: hidden;
+    opacity: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    border-top-width: 0;
+    border-bottom-width: 0;
+    pointer-events: none;
+    transition:
+        height 0.25s ease,
+        opacity 0.2s ease,
+        padding 0.25s ease,
+        margin 0.25s ease,
+        border-width 0.25s ease;
+}
+
+/* ===== 新建动画：淡入 + 轻微上移 ===== */
+.sa-todo-list-ele.sa-entering,
+.sa-todo-group-chip.sa-entering,
+.sa-todo-modal-preview-steps-step.sa-entering,
+.sa-todo-list-ele-steps-li.sa-entering {
+    animation: sa-todo-enter 0.28s ease-out;
+}
+
+/* ===== 步骤状态切换：图标弹一下 + 行淡入 ===== */
+.sa-todo-list-ele-steps-li.sa-toggling {
+    animation: sa-todo-step-toggle 0.3s ease-out;
+}
+
+.sa-todo-list-ele-steps-li.sa-toggling .sa-todo-list-ele-done {
+    animation: sa-todo-step-icon-toggle 0.3s ease-out;
+}
+
+@keyframes sa-todo-step-toggle {
+    from {
+        opacity: 0.35;
+        transform: translateX(-6px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes sa-todo-step-icon-toggle {
+    0% {
+        transform: scale(1);
+    }
+    45% {
+        transform: scale(1.35) rotate(-12deg);
+    }
+    100% {
+        transform: scale(1) rotate(0);
+    }
+}
+
+@keyframes sa-todo-enter {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.98);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sa-todo-list-ele.sa-entering,
+    .sa-todo-group-chip.sa-entering,
+    .sa-todo-modal-preview-steps-step.sa-entering,
+    .sa-todo-list-ele-steps-li.sa-entering,
+    .sa-todo-list-ele-steps-li.sa-toggling,
+    .sa-todo-list-ele-steps-li.sa-toggling .sa-todo-list-ele-done {
+        animation: none;
+    }
 }
 
 /* Completed task: dim the whole card so the strike reads as "done". */
@@ -697,6 +788,13 @@
 .sa-todo-modal-preview-steps-step-remove:hover {
     transform: scale(1.15);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.sa-todo-modal-preview-steps-step-remove-icon {
+    width: 12px;
+    height: 12px;
+    display: block;
+    pointer-events: none;
 }
 
 /* ============================================================
