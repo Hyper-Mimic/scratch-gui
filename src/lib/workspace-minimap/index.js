@@ -522,6 +522,24 @@ const decorationRects = workspace => {
 // events. The 150ms refresh in initWorkspaceMinimap re-reads them on every
 // paint, which also covers edits made in the bookmark modal.
 const BOOKMARK_MAGIC = ' // _bookmark_';
+// Bookmarks may store a minimap dot colour. Only accept the palette the bookmark
+// addon writes so a hand-edited comment cannot inject arbitrary canvas styles.
+const BOOKMARK_COLORS = ['#0099ff', '#5b7a99', '#2e9e6b', '#c96a10', '#d43b3b', '#8a5cc9'];
+const bookmarkColor = value => (typeof value === 'string' && BOOKMARK_COLORS.includes(value) ? value : null);
+// The bookmark comment is not a Blockly event source. This cheap signature lets
+// the 150ms probe repaint when a bookmark's colour/name is edited in the modal.
+const bookmarkSignature = () => {
+    const vm = typeof window === 'undefined' ? null : window.vm;
+    const target = vm && vm.runtime && typeof vm.runtime.getEditingTarget === 'function' ?
+        vm.runtime.getEditingTarget() : null;
+    if (!target || !target.comments) return '';
+    for (const candidate of Object.values(target.comments)) {
+        if (candidate && typeof candidate.text === 'string' && candidate.text.includes(BOOKMARK_MAGIC)) {
+            return candidate.text;
+        }
+    }
+    return '';
+};
 
 const bookmarkPoints = workspace => {
     const vm = typeof window === 'undefined' ? null : window.vm;
@@ -583,6 +601,7 @@ const bookmarkPoints = workspace => {
             x: xy.x,
             y: xy.y,
             onBlock,
+            color: bookmarkColor(bookmark.color) || BOOKMARK_COLORS[0],
             label: bookmark.name || `${hmMessage(BOOKMARK_MESSAGE)} ${index + 1}`
         });
     });
@@ -882,8 +901,7 @@ const paintOverlay = (ctx, el, layout, colors, pixelWidth, pixelHeight, dpr) => 
     // a diamond for ones that remember a workspace viewport.
     const bookmarks = el._bookmarks || [];
     if (bookmarks.length) {
-        const accent = colors.bookmarkAccent;
-        bookmarks.forEach(({x, y, onBlock}) => {
+        bookmarks.forEach(({x, y, onBlock, color}) => {
             const [bx, by] = px(x, y);
             ctx.beginPath();
             if (onBlock) {
@@ -895,7 +913,7 @@ const paintOverlay = (ctx, el, layout, colors, pixelWidth, pixelHeight, dpr) => 
                 ctx.lineTo(bx - 4.5, by);
                 ctx.closePath();
             }
-            ctx.fillStyle = accent;
+            ctx.fillStyle = color || colors.bookmarkAccent;
             ctx.fill();
             ctx.strokeStyle = colors.surface;
             ctx.lineWidth = 1;
@@ -1447,6 +1465,15 @@ const mount = () => {
     if (!host) return;
     if (mounted && mounted.parentNode === host && (!mounted._wrapped || mounted._wrapped.workspace === workspace)) {
         watchFlyout(mounted, workspace);
+        // Bookmarks live in a comment, outside Blockly's event stream. Detect edits
+        // (colour/name) here so a colour change shows up on the map.
+        const signature = bookmarkSignature();
+        if (mounted._bookmarkSignature === undefined) {
+            mounted._bookmarkSignature = signature;
+        } else if (signature !== mounted._bookmarkSignature) {
+            mounted._bookmarkSignature = signature;
+            mounted._needsRedraw = true;
+        }
         // The 150ms probe is only here to notice a workspace swap (handled by
         // refresh()) and to repaint after a run ends. A plain mount() call must
         // not force an O(all blocks) redraw on a large workspace.

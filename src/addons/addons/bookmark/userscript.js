@@ -1,4 +1,6 @@
 import toolboxIcon from '!url-loader?{"esModule":false}!./bookmark.svg';
+import jumpIcon from '!url-loader?{"esModule":false}!./jump.svg';
+import deleteIcon from '!url-loader?{"esModule":false}!./delete.svg';
 import { registerAddonModal, unregisterAddonModal } from '../../../lib/addon-modal-guard.js';
 // Only the flash helper is shared with find-bar; the scroll animation here is
 // local (it must animate the zoom too, which find-bar's Utils does not).
@@ -10,6 +12,74 @@ export default async ({ addon, msg, console }) => {
 
   const BOOKMARK_MAGIC = " // _bookmark_";
   const BOOKMARK_COMMENT_HEADER = msg("comment-header");
+
+  // Belt-and-braces with the CSS rule: some engines still fire dragstart for an
+  // <img> even with -webkit-user-drag:none. UI icons must never be draggable.
+  document.addEventListener("dragstart", (event) => {
+    const target = event.target;
+    if (target instanceof HTMLImageElement &&
+        (target.closest(".sa-bookmark-modal") || target.classList.contains("sa-bookmark-action-icon"))) {
+      event.preventDefault();
+    }
+  });
+
+  // Same palette as the todo addon's group colours. Blue is the default so a
+  // newly created bookmark always has a visible colour on the minimap.
+  const BOOKMARK_COLORS = ["#0099ff", "#5b7a99", "#2e9e6b", "#c96a10", "#d43b3b", "#8a5cc9"];
+  const DEFAULT_BOOKMARK_COLOR = BOOKMARK_COLORS[0];
+  const normalizeBookmarkColor = (color) =>
+    typeof color === "string" && BOOKMARK_COLORS.includes(color) ? color : DEFAULT_BOOKMARK_COLOR;
+
+  // Collapse an item's measured height to zero before the caller rebuilds the
+  // list. transitionend is not guaranteed (reduced motion, display changes),
+  // so a timer always finishes the job; `done` runs at most once.
+  const animateRemoval = (element, done) => {
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion) {
+      done();
+      return;
+    }
+    element.style.height = `${element.getBoundingClientRect().height}px`;
+    element.classList.add("sa-removing");
+    void element.offsetHeight; // commit the starting height
+    element.style.height = "0px";
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      element.removeEventListener("transitionend", onEnd);
+      done();
+    };
+    const onEnd = (e) => {
+      if (e.target === element && e.propertyName === "height") finish();
+    };
+    element.addEventListener("transitionend", onEnd);
+    setTimeout(finish, 300);
+  };
+
+  // A compact row of colour dots shared by the create form and the per-item editor.
+  // `onPick` fires with the chosen hex; callers update and save the bookmark.
+  const createColorSwatches = (currentColor, onPick) => {
+    const swatches = document.createElement("div");
+    swatches.className = "sa-bookmark-swatches";
+    const buttons = BOOKMARK_COLORS.map((color) => {
+      const swatch = document.createElement("button");
+      swatch.type = "button";
+      swatch.className = "sa-bookmark-swatch";
+      swatch.style.backgroundColor = color;
+      swatch.title = color;
+      swatch.addEventListener("click", () => onPick(color));
+      swatches.appendChild(swatch);
+      return { color, swatch };
+    });
+    const setActive = (color) => {
+      buttons.forEach(({ color: c, swatch }) => swatch.classList.toggle("active", c === color));
+    };
+    setActive(currentColor);
+    return { element: swatches, setActive };
+  };
 
   // Get current editing target
   const getEditingTarget = () => {
@@ -299,6 +369,9 @@ export default async ({ addon, msg, console }) => {
   // force-close it. The modal is native DOM (built with `msg()`), so switching locale
   // would leave stale strings; closing is the simplest correct behaviour.
   let currentRemove = null;
+  // Set when a bookmark is created; consumed by the next list render so only
+  // the new row animates in.
+  let pendingEnterTimestamp = null;
   addon.self.addEventListener("reenabled", () => {
     if (currentRemove) {
       const remove = currentRemove;
@@ -382,6 +455,14 @@ export default async ({ addon, msg, console }) => {
         blockHint.textContent = msg("block-bookmark-hint");
         emptyMessage.appendChild(blockHint);
 
+        const shiftHint = document.createElement("span");
+        shiftHint.textContent = msg("shift-jump-hint");
+        emptyMessage.appendChild(shiftHint);
+
+        const colorHint = document.createElement("span");
+        colorHint.textContent = msg("color-hint");
+        emptyMessage.appendChild(colorHint);
+
         bookmarkList.appendChild(emptyMessage);
         return;
       }
@@ -389,6 +470,10 @@ export default async ({ addon, msg, console }) => {
       bookmarks.forEach((bookmark, index) => {
         const bookmarkItem = document.createElement("div");
         bookmarkItem.className = "sa-bookmark-item";
+        if (pendingEnterTimestamp !== null && bookmark.timestamp === pendingEnterTimestamp) {
+          bookmarkItem.classList.add("sa-entering");
+          pendingEnterTimestamp = null;
+        }
 
         const bookmarkInfo = document.createElement("div");
         bookmarkInfo.className = "sa-bookmark-info";
@@ -471,10 +556,55 @@ export default async ({ addon, msg, console }) => {
         const bookmarkActions = document.createElement("div");
         bookmarkActions.className = "sa-bookmark-actions";
 
-        const jumpButton = document.createElement("button");
-        jumpButton.className = "sa-bookmark-action-button";
-        jumpButton.textContent = msg("jump");
-        jumpButton.addEventListener("click", () => {
+        // Colour dot + inline palette: click to edit the colour used on the minimap.
+        const colorButton = document.createElement("button");
+        colorButton.type = "button";
+        colorButton.className = "sa-bookmark-color-button";
+        colorButton.style.backgroundColor = normalizeBookmarkColor(bookmark.color);
+        colorButton.title = msg("color");
+
+        // The palette lives in a collapsed slot; JS sets its natural pixel
+        // height on open so the height transition is smooth and exact. The
+        // swatches are created once (not re-parsed on every render).
+        const colorSlot = document.createElement("div");
+        colorSlot.className = "sa-bookmark-color-slot";
+        const colorRow = document.createElement("div");
+        colorRow.className = "sa-bookmark-color-row";
+        const setExpanded = (open) => {
+          colorSlot.classList.toggle("expanded", open);
+          // Measure the inner row's natural height (the slot itself is 0 while
+          // collapsed); animating an explicit px height avoids fr-unit jitter.
+          colorSlot.style.height = open ? `${colorRow.scrollHeight}px` : "0px";
+        };
+        const { element: swatches, setActive: setSwatchActive } = createColorSwatches(
+          normalizeBookmarkColor(bookmark.color),
+          (color) => {
+            bookmark.color = color;
+            saveBookmarkComment(bookmarks);
+            colorButton.style.backgroundColor = color;
+            setSwatchActive(color);
+            setExpanded(false);
+          }
+        );
+        colorRow.appendChild(swatches);
+        colorSlot.appendChild(colorRow);
+        colorButton.addEventListener("click", () => {
+          setExpanded(!colorSlot.classList.contains("expanded"));
+        });
+        bookmarkActions.appendChild(colorButton);
+
+        const jumpButton = document.createElement("img");
+        jumpButton.draggable = false;
+        jumpButton.src = jumpIcon;
+        jumpButton.className = "sa-bookmark-action-icon";
+        jumpButton.title = msg("jump");
+        jumpButton.addEventListener("click", (event) => {
+          if (event.shiftKey) {
+            // Keep the modal open so several bookmarks can be visited in turn.
+            // Start the animation at once (there is no overlay to wait for).
+            restoreWorkspaceState(bookmark, run => run());
+            return;
+          }
           // Close first, then wait for the overlay to clear before animating.
           if (currentRemove === remove) {
             unregisterAddonModal("bookmark", remove);
@@ -484,13 +614,19 @@ export default async ({ addon, msg, console }) => {
           restoreWorkspaceState(bookmark, afterModalClosed);
         });
 
-        const deleteButton = document.createElement("button");
-        deleteButton.className = "sa-bookmark-action-button sa-bookmark-delete";
-        deleteButton.textContent = msg("delete");
+        const deleteButton = document.createElement("img");
+        deleteButton.draggable = false;
+        deleteButton.src = deleteIcon;
+        deleteButton.className = "sa-bookmark-action-icon sa-bookmark-delete";
+        deleteButton.title = msg("delete");
         deleteButton.addEventListener("click", () => {
-          bookmarks.splice(index, 1);
-          saveBookmarkComment(bookmarks);
-          renderBookmarks();
+          if (bookmarkItem.classList.contains("sa-removing")) return;
+          animateRemoval(bookmarkItem, () => {
+            const currentIndex = bookmarks.indexOf(bookmark);
+            if (currentIndex >= 0) bookmarks.splice(currentIndex, 1);
+            saveBookmarkComment(bookmarks);
+            renderBookmarks();
+          });
         });
 
         bookmarkActions.appendChild(jumpButton);
@@ -498,6 +634,7 @@ export default async ({ addon, msg, console }) => {
 
         bookmarkItem.appendChild(bookmarkInfo);
         bookmarkItem.appendChild(bookmarkActions);
+        bookmarkItem.appendChild(colorSlot);
         bookmarkList.appendChild(bookmarkItem);
       });
     };
@@ -513,6 +650,13 @@ export default async ({ addon, msg, console }) => {
     nameInput.placeholder = msg("bookmark-name-placeholder");
     nameInput.className = addon.tab.scratchClass("input_input-form");
 
+    // Colour picker for the new bookmark. Blue by default, matching the minimap.
+    const addColorState = { color: DEFAULT_BOOKMARK_COLOR };
+    const addSwatches = createColorSwatches(addColorState.color, (color) => {
+      addColorState.color = color;
+      addSwatches.setActive(color);
+    });
+
     const addButton = document.createElement("button");
     addButton.textContent = msg("add-bookmark");
     addButton.className = addon.tab.scratchClass("prompt_ok-button");
@@ -522,8 +666,10 @@ export default async ({ addon, msg, console }) => {
       const newBookmark = {
         name: name || null,
         state: getWorkspaceState(),
+        color: addColorState.color,
         timestamp: Date.now()
       };
+      pendingEnterTimestamp = newBookmark.timestamp;
       bookmarks.push(newBookmark);
       saveBookmarkComment(bookmarks);
       nameInput.value = "";
@@ -540,7 +686,15 @@ export default async ({ addon, msg, console }) => {
       }
     });
 
+    const addColorRow = document.createElement("div");
+    addColorRow.className = "sa-bookmark-add-color";
+    const addColorLabel = document.createElement("span");
+    addColorLabel.textContent = msg("color");
+    addColorRow.appendChild(addColorLabel);
+    addColorRow.appendChild(addSwatches.element);
+
     addBookmarkForm.appendChild(nameInput);
+    addBookmarkForm.appendChild(addColorRow);
     addBookmarkForm.appendChild(addButton);
 
     content.appendChild(bookmarkList);
@@ -584,11 +738,14 @@ export default async ({ addon, msg, console }) => {
   // or re-nesting the block never invalidates the bookmark.
   const addBlockBookmark = (block) => {
     const bookmarks = parseBookmarkComment();
+    const timestamp = Date.now();
+    pendingEnterTimestamp = timestamp;
     bookmarks.push({
       name: null,
       state: getWorkspaceState(),
       blockId: block.id,
-      timestamp: Date.now()
+      color: DEFAULT_BOOKMARK_COLOR,
+      timestamp
     });
     saveBookmarkComment(bookmarks);
     // Show the new entry immediately so it can be renamed.

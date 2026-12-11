@@ -1,6 +1,14 @@
 /* ============================================================
    BOOKMARK — 对齐待办（todo）弹窗视觉规范
    ============================================================ */
+/* Icons in the modal and on the item rows are UI controls, never drag sources. */
+.sa-bookmark-modal img,
+.sa-bookmark-action-icon {
+    -webkit-user-drag: none;
+    user-drag: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
 
 /* ===== 弹窗容器 ===== */
 .sa-bookmark-modal {
@@ -77,9 +85,14 @@
 /* ===== 书签项卡片 ===== */
 .sa-bookmark-item {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 0.75rem;
+    /* The colour slot is always a wrapped second line. Keep the row gap at 0
+       and let the slot supply its own top spacing when expanded, so a closed
+       palette adds no height at all. */
+    column-gap: 0.75rem;
+    row-gap: 0;
     padding: 12px 14px;
     background: var(--ui-tertiary);
     border: 1px solid var(--ui-black-transparent);
@@ -215,17 +228,22 @@
     transition: opacity 0.2s ease;
 }
 
-.sa-bookmark-action-button:hover {
-    opacity: 0.8;
-}
-
-.sa-bookmark-delete {
+/* Compact circular icon buttons, same look as the todo addon's item actions. */
+.sa-bookmark-action-icon {
+    width: 14px;
+    height: 14px;
+    padding: 4px;
+    border-radius: 999px;
+    box-sizing: content-box;
     background-color: var(--looks-secondary);
-    color: white;
+    cursor: pointer;
+    opacity: 0.85;
+    transition: transform 0.2s ease, opacity 0.2s ease;
 }
 
-.sa-bookmark-delete:hover {
-    opacity: 0.8;
+.sa-bookmark-action-icon:hover {
+    transform: scale(1.15);
+    opacity: 1;
 }
 
 /* ===== 添加表单 ===== */
@@ -273,7 +291,9 @@
     box-shadow: 0 0 0 0.25rem var(--looks-transparent);
 }
 
-.sa-bookmark-add-form button {
+/* 只作用于「添加书签」按钮，避免误伤表单内的色板圆点（它们的 2px 边框
+   是 active 白边的载体）。 */
+.sa-bookmark-add-form > button {
     padding: 0.5rem 1.25rem;
     border: none;
     border-radius: 6px;
@@ -286,6 +306,117 @@
     transition: opacity 0.2s ease;
 }
 
-.sa-bookmark-add-form button:hover {
+.sa-bookmark-add-form > button:hover {
     opacity: 0.8;
+}
+
+/* ===== 颜色选择（新建表单 + 列表项编辑，沿用 todo 的色板观感） ===== */
+.sa-bookmark-swatches {
+    display: flex;
+    gap: 8px;
+}
+
+.sa-bookmark-swatch {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px var(--ui-black-transparent);
+    cursor: pointer;
+    transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.sa-bookmark-swatch:hover {
+    transform: scale(1.12);
+}
+
+.sa-bookmark-swatch.active {
+    border-color: var(--text-primary);
+    transform: scale(1.12);
+}
+
+.sa-bookmark-add-color {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+/* 列表项上的颜色点：点击展开/收起色板 */
+.sa-bookmark-color-button {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px var(--ui-black-transparent);
+    cursor: pointer;
+    transition: transform 0.2s ease, border-color 0.2s ease;
+    flex-shrink: 0;
+}
+
+.sa-bookmark-color-button:hover {
+    transform: scale(1.12);
+    border-color: var(--text-primary);
+}
+
+/* ===== 展开色板时平滑改变卡片高度 =====
+   用真实像素高度过渡（JS 测量自然高度），padding 常驻，避免展开瞬间跳变。 */
+.sa-bookmark-color-slot {
+    flex-basis: 100%;
+    height: 0;
+    overflow: hidden;
+    transition: height 0.25s ease;
+}
+
+.sa-bookmark-color-row {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 0.5rem;
+}
+
+/* 给 scale(1.12) 的选中色块留出溢出空间，避免被 slot 的 overflow 裁掉。 */
+.sa-bookmark-color-row .sa-bookmark-swatches {
+    padding: 2px 2px 3px;
+}
+
+/* ===== 删除动画：高度收缩 + 淡出 ===== */
+.sa-bookmark-item.sa-removing {
+    overflow: hidden;
+    opacity: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-top-width: 0;
+    border-bottom-width: 0;
+    pointer-events: none;
+    transition:
+        height 0.25s ease,
+        opacity 0.2s ease,
+        padding 0.25s ease,
+        border-width 0.25s ease;
+}
+
+/* ===== 新建动画：淡入 + 轻微上移 ===== */
+.sa-bookmark-item.sa-entering {
+    animation: sa-bookmark-enter 0.28s ease-out;
+}
+
+@keyframes sa-bookmark-enter {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.98);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sa-bookmark-item.sa-entering {
+        animation: none;
+    }
 }
