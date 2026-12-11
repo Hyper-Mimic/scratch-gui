@@ -201,3 +201,104 @@
     font-size: 0.8rem;
     box-sizing: border-box;
 }
+
+/* Centered question box. The top-bar style above is untouched: this variant is
+   only applied to confirmations routed through the portal (the "居中询问框"
+   setting). It trades the compact row for a column layout with a roomy body,
+   a full-width prompt input and a separated action row. */
+.alert.centeredDialog {
+    flex-direction: column;
+    align-items: stretch;
+    width: min(26rem, calc(100vw - 2rem));
+    min-width: 0;
+    max-width: 100%;
+    padding: 1.5rem;
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.32);
+    animation: dialogIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.alert.centeredDialog.closing {
+    animation: dialogOut 120ms ease-in forwards;
+}
+
+@keyframes dialogIn {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes dialogOut {
+    from {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(8px) scale(0.97);
+    }
+}
+
+/* Level moves from the leading edge to the top of the box. */
+.alert.centeredDialog.warn {
+    border-left-width: 1px;
+    border-left-color: $ui-black-transparent;
+    border-top: 3px solid $error-primary;
+}
+
+.alert.centeredDialog.success {
+    border-left-width: 1px;
+    border-left-color: $ui-black-transparent;
+    border-top: 3px solid $extensions-primary;
+}
+
+.alert.centeredDialog.info {
+    border-left-width: 1px;
+    border-left-color: $ui-black-transparent;
+    border-top: 3px solid $looks-secondary;
+}
+
+.alert.centeredDialog .alert-message {
+    justify-content: center;
+    text-align: center;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    padding: 0 0 1rem;
+}
+
+.alert.centeredDialog .alert-confirm-input {
+    width: 100%;
+    margin: 0 0 1rem;
+    padding: 0.6rem 0.75rem;
+    font-size: 0.875rem;
+}
+
+.alert.centeredDialog .alert-buttons {
+    justify-content: flex-end;
+    border-top: 1px solid $ui-black-transparent;
+    padding-top: 1rem;
+    margin-top: 0.25rem;
+}
+
+.alert.centeredDialog .alert-connection-button {
+    min-width: 5rem;
+    min-height: 2rem;
+}
+
+.alert.centeredDialog .alertSecondaryButton {
+    background: $ui-modal-background;
+    border: 1px solid $ui-black-transparent;
+    color: $text-primary;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .alert.centeredDialog,
+    .alert.centeredDialog.closing {
+        animation: none;
+    }
+}

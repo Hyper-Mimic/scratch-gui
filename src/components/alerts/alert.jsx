@@ -11,6 +11,7 @@ import {AlertLevels} from '../../lib/alerts/index.jsx';
 import styles from './alert.css';
 
 const AlertComponent = ({
+    centered,
     content,
     closeButton,
     confirmLabel,
@@ -47,8 +48,11 @@ const AlertComponent = ({
     return (
     <Box
         className={classNames(styles.alert, styles[level], {
-            [styles.closing]: leaving
+            [styles.closing]: leaving,
+            [styles.centeredDialog]: centered
         })}
+        role={centered ? 'dialog' : undefined}
+        aria-modal={centered ? 'true' : undefined}
     >
         {/* TODO: implement Rtl handling */}
         {(iconSpinner || iconURL) && (
@@ -98,7 +102,9 @@ const AlertComponent = ({
                 <React.Fragment>
                     {!hideCancel && (
                         <button
-                            className={styles.alertConnectionButton}
+                            className={classNames(styles.alertConnectionButton, {
+                                [styles.alertSecondaryButton]: centered
+                            })}
                             onClick={decline}
                         >
                             {cancelLabel || (
@@ -111,7 +117,9 @@ const AlertComponent = ({
                         </button>
                     )}
                     <button
-                        className={styles.alertConnectionButton}
+                        className={classNames(styles.alertConnectionButton, {
+                            [styles.alertPrimaryButton]: centered
+                        })}
                         onClick={accept}
                     >
                         {confirmLabel || (
@@ -178,6 +186,7 @@ const AlertComponent = ({
 };
 
 AlertComponent.propTypes = {
+    centered: PropTypes.bool,
     closeButton: PropTypes.bool,
     confirmLabel: PropTypes.string,
     content: PropTypes.oneOfType([PropTypes.element, PropTypes.string]),

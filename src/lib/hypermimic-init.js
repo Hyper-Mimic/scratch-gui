@@ -37,6 +37,7 @@ import {initEditorFont} from './editor-font/index.js';
 import {initResizeStage} from './resize-stage/index.js';
 import {initResizeSelector} from './resize-selector/index.js';
 import {initResizeBackpack} from './resize-backpack/index.js';
+import {installBlocklyDialogs} from './alert-dialogs.js';
 
 const initHyperMimic = () => {
     // Used to be the background addon's job; it now ships as a core feature behind the advanced
@@ -114,6 +115,10 @@ const initHyperMimic = () => {
     // HyperMimic-only editor setting: the backpack strip can be made taller by dragging the
     // divider along its top edge; the room comes out of the tabs above it.
     initResizeBackpack();
+
+    // Apply the alert-style setting to Blockly's own alert/confirm calls too,
+    // for builds where scratch-blocks was loaded before this bootstrap ran.
+    installBlocklyDialogs();
 };
 
 export {initHyperMimic};

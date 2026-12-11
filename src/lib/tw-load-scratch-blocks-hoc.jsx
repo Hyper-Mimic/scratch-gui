@@ -1,6 +1,7 @@
 import React from 'react';
 import log from './log';
 import LazyScratchBlocks from './tw-lazy-scratch-blocks';
+import {installBlocklyDialogs} from './alert-dialogs.js';
 import LoadingSpinner from '../components/tw-loading-spinner/spinner.jsx';
 import CrashMessage from '../components/crash-message/crash-message.jsx';
 
@@ -15,6 +16,7 @@ const LoadScratchBlocksHOC = function (WrappedComponent) {
             if (!this.state.loaded) {
                 LazyScratchBlocks.load()
                     .then(() => {
+                        installBlocklyDialogs();
                         this.setState({
                             loaded: true
                         });

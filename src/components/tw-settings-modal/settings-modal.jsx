@@ -31,6 +31,10 @@ import {
     SETTING_BLOCK_PALETTE_RESIZE,
     BLOCK_PALETTE_RESIZE_DEFAULT,
     BLOCK_PALETTE_RESIZE_ON,
+    SETTING_ALERT_STYLE,
+    ALERT_STYLE_BROWSER,
+    ALERT_STYLE_TOP_BAR,
+    ALERT_STYLE_CENTER,
     SETTING_CONTEXT_MENU_STYLE,
     CONTEXT_MENU_STYLE_DEFAULT,
     CONTEXT_MENU_STYLE_LOOSE,
@@ -241,6 +245,31 @@ const messages = defineMessages({
         defaultMessage: 'Loading the fonts on this computer…',
         description: 'Shown while the list of installed fonts is being read',
         id: 'hm.settingsModal.editorFontLocalLoading'
+    },
+    alertStyle: {
+        defaultMessage: 'Alert Style:',
+        description: 'Dialog appearance setting',
+        id: 'hm.settingsModal.alertStyle'
+    },
+    alertStyleHelp: {
+        defaultMessage: 'Choose how confirmations, prompts and alert messages look: the browser dialog, a slim bar at the top of the editor, or a centered question box.',
+        description: 'Dialog appearance setting help',
+        id: 'hm.settingsModal.alertStyleHelp'
+    },
+    alertStyleBrowser: {
+        defaultMessage: 'Browser native',
+        description: 'Dialog style: browser native',
+        id: 'hm.settingsModal.alertStyle.browser'
+    },
+    alertStyleTopBar: {
+        defaultMessage: 'Top bar',
+        description: 'Dialog style: slim bar at the top of the editor',
+        id: 'hm.settingsModal.alertStyle.topBar'
+    },
+    alertStyleCenter: {
+        defaultMessage: 'Centered question',
+        description: 'Dialog style: centered question box',
+        id: 'hm.settingsModal.alertStyle.center'
     },
     contextMenuStyle: {
         defaultMessage: 'Context Menu Style:',
@@ -479,6 +508,21 @@ const BLOCK_PALETTE_RESIZE_OPTIONS = [
     {
         value: BLOCK_PALETTE_RESIZE_ON,
         message: messages.blockPaletteResizeResize
+    }
+];
+
+const ALERT_STYLE_OPTIONS = [
+    {
+        value: ALERT_STYLE_BROWSER,
+        message: messages.alertStyleBrowser
+    },
+    {
+        value: ALERT_STYLE_TOP_BAR,
+        message: messages.alertStyleTopBar
+    },
+    {
+        value: ALERT_STYLE_CENTER,
+        message: messages.alertStyleCenter
     }
 ];
 
@@ -1783,6 +1827,16 @@ class SettingsModalComponent extends React.Component {
                                 collapsed={this.state.collapsedSections.interface}
                                 onToggle={this.handleToggleSection('interface')}
                             >
+                                <DropdownSetting
+                                    label={intl.formatMessage(messages.alertStyle)}
+                                    value={settings.alertStyle}
+                                    onChange={this.handleDropdownChange(SETTING_ALERT_STYLE)}
+                                    options={ALERT_STYLE_OPTIONS.map(option => ({
+                                        value: option.value,
+                                        label: intl.formatMessage(option.message)
+                                    }))}
+                                    help={<FormattedMessage {...messages.alertStyleHelp} />}
+                                />
                                 <DropdownSetting
                                     label={intl.formatMessage(messages.contextMenuStyle)}
                                     value={settings.contextMenuStyle}

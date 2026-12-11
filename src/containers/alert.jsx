@@ -28,6 +28,7 @@ class Alert extends React.Component {
     }
     render () {
         const {
+            centered,
             closeButton,
             confirmLabel,
             cancelLabel,
@@ -52,6 +53,7 @@ class Alert extends React.Component {
         return (
             <SB3Downloader>{(_, downloadProject) => (
                 <AlertComponent
+                    centered={centered}
                     closeButton={closeButton}
                     confirmLabel={confirmLabel}
                     cancelLabel={cancelLabel}
@@ -93,6 +95,7 @@ const mapDispatchToProps = dispatch => ({
 });
 
 Alert.propTypes = {
+    centered: PropTypes.bool,
     closeButton: PropTypes.bool,
     confirmLabel: PropTypes.string,
     cancelLabel: PropTypes.string,

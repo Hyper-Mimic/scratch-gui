@@ -1,5 +1,5 @@
 import React from 'react';
-import {guiAlert} from './alert-dialogs';
+import {guiAlert, guiConfirm, nativeDialogsEnabled} from './alert-dialogs';
 import PropTypes from 'prop-types';
 import {connect} from 'react-redux';
 import bindAll from 'lodash.bindall';
@@ -161,11 +161,14 @@ class WildcardRouter extends Router {
     onhashchange () {
         const hashProjectId = readHashProjectId();
         if (hashProjectId) {
-            const ok = this.onSetProjectId(hashProjectId);
-            if (ok) {
-                // Completely remove the hash
-                history.replaceState(null, null, `${location.pathname}${location.search}`);
-            }
+            // The answer may come from a GUI alert card (async) or a native
+            // confirm (sync); Promise.resolve covers both.
+            Promise.resolve(this.onSetProjectId(hashProjectId)).then(ok => {
+                if (ok) {
+                    // Completely remove the hash
+                    history.replaceState(null, null, `${location.pathname}${location.search}`);
+                }
+            });
         } else {
             // Do not detect page type here as it is already setup by index.html, editor.html, etc.
             this.parseURL(false);
@@ -495,9 +498,18 @@ const TWStateManager = function (WrappedComponent) {
             if (`${id}` === `${this.props.reduxProjectId}`) {
                 return true;
             }
+            // Native confirm keeps the synchronous boolean; GUI cards return
+            // a promise that resolves only after the user answers. Callers
+            // that need the outcome (the hash router) wrap it in Promise.resolve.
             if (this.props.projectChanged) {
-                if (!confirm('Are you sure you want to switch project?')) {
-                    return false;
+                const message = 'Are you sure you want to switch project?';
+                if (nativeDialogsEnabled()) {
+                    if (!window.confirm(message)) return false;
+                } else {
+                    return guiConfirm({content: message}).then(ok => {
+                        if (ok) this.props.onSetProjectId(id);
+                        return ok;
+                    });
                 }
             }
             this.props.onSetProjectId(id);

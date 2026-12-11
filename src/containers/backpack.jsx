@@ -18,7 +18,12 @@ import {
 import DragConstants from '../lib/drag-constants';
 import DropAreaHOC from '../lib/drop-area-hoc.jsx';
 import {collectBoxSelectionPayload} from '../lib/backpack/add-selection.js';
-import {guiPrompt} from '../lib/alert-dialogs';
+import {
+    dialogTextOf,
+    guiPrompt,
+    nativeDialogsEnabled,
+    withAlertStyle
+} from '../lib/alert-dialogs';
 
 import {connect} from 'react-redux';
 import storage from '../lib/storage';
@@ -573,7 +578,13 @@ const mapStateToProps = state => Object.assign(
 );
 
 const mapDispatchToProps = dispatch => ({
-    onShowConfirmAlert: data => dispatch(showConfirmAlert(data))
+    onShowConfirmAlert: data => {
+        if (nativeDialogsEnabled()) {
+            if (window.confirm(dialogTextOf(data.content)) && data.onConfirm) data.onConfirm();
+            return;
+        }
+        dispatch(showConfirmAlert(withAlertStyle(data)));
+    }
 });
 
 export default injectIntl(connect(mapStateToProps, mapDispatchToProps)(Backpack));

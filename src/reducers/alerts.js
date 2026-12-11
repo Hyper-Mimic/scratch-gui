@@ -109,6 +109,10 @@ const reducer = function (state, action) {
     //   hideCancel                 -- plain notification (single OK button)
     //   inputValue                 -- when present, the card shows a text input and
     //                                 onConfirm receives the entered string
+    //   inPortal                   -- false keeps the card in the top stack instead
+    //                                 of the portal (default: portal)
+    //   centered                   -- viewport-centred question layout; the
+    //                                 default keeps the original top-centred card
     case SHOW_CONFIRM_ALERT: {
         const newList = state.alertsList.slice();
         newList.push({
@@ -117,6 +121,8 @@ const reducer = function (state, action) {
             content: action.data.content,
             closeButton: false,
             showConfirm: true,
+            inPortal: action.data.inPortal !== false,
+            centered: !!action.data.centered,
             confirmLabel: action.data.confirmLabel,
             cancelLabel: action.data.cancelLabel,
             hideCancel: action.data.hideCancel,

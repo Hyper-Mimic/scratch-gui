@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
+import classNames from 'classnames';
 import PropTypes from 'prop-types';
 
 import Box from '../box/box.jsx';
@@ -30,6 +31,11 @@ const stableIdOf = alert => {
 // Numeric part of a stable id, for stacking live alerts and leaving clones in
 // creation order (the redux list keeps insertion order).
 const orderOf = id => parseInt(String(id).slice(1), 10) || 0;
+
+// Confirmation cards live in the portal by default (inPortal: false is the
+// legacy escape hatch into the top stack). `centered` is the new layout;
+// without it the card keeps its original top-centred compact appearance.
+const isPortalConfirm = alert => !!(alert.showConfirm && alert.inPortal !== false);
 
 const AlertsComponent = ({
     alertsList,
@@ -81,11 +87,11 @@ const AlertsComponent = ({
     const confirmEntries = [];
     alertsList.forEach(a => {
         const entry = {alert: a, id: stableIdOf(a), isLeaving: false};
-        (a.showConfirm ? confirmEntries : regularEntries).push(entry);
+        (isPortalConfirm(a) ? confirmEntries : regularEntries).push(entry);
     });
     Object.entries(leaving).forEach(([k, {data}]) => {
         const entry = {alert: data, id: k, isLeaving: true};
-        (data.showConfirm ? confirmEntries : regularEntries).push(entry);
+        (isPortalConfirm(data) ? confirmEntries : regularEntries).push(entry);
     });
     regularEntries.sort((x, y) => orderOf(x.id) - orderOf(y.id));
     confirmEntries.sort((x, y) => orderOf(x.id) - orderOf(y.id));
@@ -103,6 +109,7 @@ const AlertsComponent = ({
             leaving={isLeaving}
             level={a.level}
             message={a.message}
+            centered={!!a.centered}
             confirmLabel={a.confirmLabel}
             cancelLabel={a.cancelLabel}
             hideCancel={a.hideCancel}
@@ -117,7 +124,12 @@ const AlertsComponent = ({
         />
     );
 
-    const confirmAlert = alertsList.find(a => a.showConfirm);
+    // Keep the backdrop mounted while the last card plays its exit animation.
+    // Reading only the live list dropped it on the same frame the card started
+    // leaving, so the centered dialog appeared to fall out of an empty page.
+    const liveConfirm = confirmEntries.find(entry => !entry.isLeaving);
+    const confirmAlert = (liveConfirm || confirmEntries[0] || {}).alert;
+    const portalClosing = !!confirmEntries.length && !liveConfirm;
 
     return (
         <React.Fragment>
@@ -140,12 +152,16 @@ const AlertsComponent = ({
                 PropTypes.node, which does not accept a portal object. */}
             {confirmEntries.length > 0 && ReactDOM.createPortal(
                 <div
-                    className={styles.confirmPortal}
+                    className={classNames(styles.confirmPortal, {
+                        [styles.centeredPortal]: !!(confirmAlert && confirmAlert.centered),
+                        [styles.portalClosing]: portalClosing
+                    })}
                 >
                     {confirmAlert && (
                         <div
                             className={styles.confirmBackdrop}
                             onClick={() => {
+                                if (!liveConfirm) return; // leaving clone: nothing to answer
                                 if (confirmAlert.onCancel) confirmAlert.onCancel();
                                 onCloseAlert(alertsList.indexOf(confirmAlert));
                             }}
