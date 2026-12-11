@@ -1371,11 +1371,20 @@ const watchFlyout = (el, workspace) => {
     // hide-flyout collapses the palette with `margin-left`, not by changing its
     // border-box size, so a ResizeObserver alone never sees it. Watch the class
     // toggle and follow the margin transition for as long as it runs.
+    //
+    // Palette/stage divider drags rewrite flyout.style on every frame. Two
+    // things made that pathological on a large project (trace: 20 x ~195ms of
+    // UpdateLayoutTree): observing `style` here, and reading the duration with
+    // getComputedStyle() from inside the observer microtask, where everything
+    // the drag just invalidated still has to be recalculated synchronously.
+    // hide-flyout already writes the duration inline before toggling the class,
+    // so only class changes need following and the inline value is enough.
     let raf = 0;
+    let followFrame = 0;
     const followTransition = () => {
         if (raf) cancelAnimationFrame(raf);
-        const seconds = parseFloat(getComputedStyle(flyout).transitionDuration);
-        const duration = Number.isFinite(seconds) ? seconds * 1000 : 450;
+        const seconds = parseFloat(flyout.style.transitionDuration);
+        const duration = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 450;
         const started = performance.now();
         const step = now => {
             refresh();
@@ -1387,13 +1396,19 @@ const watchFlyout = (el, workspace) => {
     };
     const mo = new MutationObserver(mutations => {
         for (const mutation of mutations) {
-            if (mutation.attributeName === 'class' || mutation.attributeName === 'style') {
-                followTransition();
+            if (mutation.attributeName === 'class') {
+                if (followFrame) cancelAnimationFrame(followFrame);
+                followFrame = requestAnimationFrame(() => {
+                    followFrame = 0;
+                    if (el._flyoutWatch) el._flyoutWatch.followFrame = 0;
+                    followTransition();
+                });
+                if (el._flyoutWatch) el._flyoutWatch.followFrame = followFrame;
                 break;
             }
         }
     });
-    const observeAttributes = node => mo.observe(node, {attributes: true, attributeFilter: ['class', 'style']});
+    const observeAttributes = node => mo.observe(node, {attributes: true, attributeFilter: ['class']});
     observeAttributes(flyout);
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(refresh) : null;
     if (ro) ro.observe(flyout);
@@ -1402,7 +1417,7 @@ const watchFlyout = (el, workspace) => {
         observeAttributes(scrollbar);
         if (ro) ro.observe(scrollbar);
     }
-    el._flyoutWatch = {flyout, mo, ro, raf};
+    el._flyoutWatch = {flyout, mo, ro, raf, followFrame};
 };
 
 const unmount = () => {
@@ -1412,6 +1427,7 @@ const unmount = () => {
         watch.mo.disconnect();
         if (watch.ro) watch.ro.disconnect();
         if (watch.raf) cancelAnimationFrame(watch.raf);
+        if (watch.followFrame) cancelAnimationFrame(watch.followFrame);
         mounted._flyoutWatch = null;
     }
     restoreWrappers(mounted);
