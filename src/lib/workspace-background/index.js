@@ -721,8 +721,16 @@ const createVanillaSelect = ({className, options, value, onChange}) => {
 
     // The panel is thrown away with the settings modal, but the list lives on
     // document.body -- watch for the panel going away and clean everything up.
+    // The panel fills its wallpaper list with DOM writes before it is appended to
+    // the modal. Those mutations must not tear the dropdown down while the button
+    // is still offline -- wait until it has actually been mounted once.
+    let wasConnected = false;
     const observer = new MutationObserver(() => {
-        if (wrap.isConnected) return;
+        if (wrap.isConnected) {
+            wasConnected = true;
+            return;
+        }
+        if (!wasConnected) return;
         observer.disconnect();
         list.remove();
         document.removeEventListener('mousedown', onDocMouseDown, true);
