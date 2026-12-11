@@ -4808,6 +4808,7 @@
         "hm.workspaceBackground.add": "添加背景图片",
         "hm.workspaceBackground.animationDuration": "动画时长（毫秒）",
         "hm.workspaceBackground.blur": "模糊",
+        "hm.workspaceBackground.darken": "压暗",
         "hm.workspaceBackground.disable": "禁用",
         "hm.workspaceBackground.layout": "布局",
         "hm.workspaceBackground.layout.fit": "适应",

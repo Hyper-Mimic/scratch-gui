@@ -79,6 +79,11 @@ const messages = defineMessages({
         description: 'Label of the workspace background opacity setting',
         id: 'hm.workspaceBackground.opacity'
     },
+    'background-darken': {
+        defaultMessage: 'Darken',
+        description: 'Label of the workspace background darken setting',
+        id: 'hm.workspaceBackground.darken'
+    },
     'background-offset-x': {
         defaultMessage: 'Horizontal offset',
         description: 'Label of the workspace background horizontal offset setting',
@@ -116,6 +121,7 @@ const messages = defineMessages({
 const DEFAULT_SETTINGS = {
     WorkSpaceBGBlur: 2,
     WorkSpaceBGOpacity: 0.2,
+    WorkSpaceBGDarken: 0,
     WorkSpaceBGLayout: 'fit',
     WorkSpaceBGOffsetX: 0,
     WorkSpaceBGOffsetY: 0,
@@ -604,8 +610,16 @@ const setPreviewSource = (preview, source, altText = '') => {
     preview.image.alt = altText;
 };
 
-const setPreviewAppearance = (preview, { blur = 0, opacity = 0.2 } = {}) => {
-    preview.image.style.filter = `blur(${blur}px)`;
+// One filter string for both the preview and the painted wallpaper, so the two
+// never drift apart. Darken is a 0-100 percentage mapped onto brightness(1..0).
+const buildBackgroundFilter = ({blur = 0, darken = 0} = {}) => {
+    const blurPx = Number(blur) || 0;
+    const brightness = 1 - (Math.min(100, Math.max(0, Number(darken) || 0)) / 100);
+    return `blur(${blurPx}px) brightness(${brightness})`;
+};
+
+const setPreviewAppearance = (preview, { blur = 0, opacity = 0.2, darken = 0 } = {}) => {
+    preview.image.style.filter = buildBackgroundFilter({blur, darken});
     preview.image.style.opacity = `${opacity}`;
 };
 
@@ -867,8 +881,22 @@ export async function createWorkspaceBackgroundPanel({ intl, selectClassName = '
         await refreshPreviews();
     });
 
+    // Darken
+    const darkenInput = document.createElement('input');
+    darkenInput.type = 'range';
+    darkenInput.min = 0;
+    darkenInput.max = 100;
+    darkenInput.value = Number(await getSetting('WorkSpaceBGDarken')) || 0;
+    darkenInput.className = 'hm-bg-darken';
+    darkenInput.addEventListener('input', async () => {
+        applySettings('WorkSpaceBGDarken', Number(darkenInput.value));
+        await refreshWorkSpaceBackground();
+        await refreshPreviews();
+    });
+
     const blurControl = createRangeControl(blurInput, (value) => `${value}px`);
     const opacityControl = createRangeControl(opacityInput, (value) => `${value}%`);
+    const darkenControl = createRangeControl(darkenInput, (value) => `${value}%`);
 
     // Offset X
     const offsetX = document.createElement('input');
@@ -974,7 +1002,8 @@ export async function createWorkspaceBackgroundPanel({ intl, selectClassName = '
         );
         setPreviewAppearance(preview, {
             blur: Number(blurInput.value) || 0,
-            opacity: (Number(opacityInput.value) || 0) / 100
+            opacity: (Number(opacityInput.value) || 0) / 100,
+            darken: Number(darkenInput.value) || 0
         });
     }
 
@@ -1064,6 +1093,7 @@ export async function createWorkspaceBackgroundPanel({ intl, selectClassName = '
     form.appendChild(createControlRow(msg('background-layout'), imageLayout));
     form.appendChild(createControlRow(msg('background-blur'), blurControl.element));
     form.appendChild(createControlRow(msg('background-opacity'), opacityControl.element));
+    form.appendChild(createControlRow(msg('background-darken'), darkenControl.element));
     form.appendChild(createControlRow(msg('background-offset-x'), offsetX));
     form.appendChild(createControlRow(msg('background-offset-y'), offsetY));
 
@@ -1213,7 +1243,10 @@ async function refreshWorkSpaceBackground() {
 
         if (existingBg && existingBg.dataset.wallpaperId === wallpaper.id) {
             existingBg.src = wallpaper.link;
-            existingBg.style.filter = `blur(${await getSetting('WorkSpaceBGBlur')}px)`;
+            existingBg.style.filter = buildBackgroundFilter({
+                blur: await getSetting('WorkSpaceBGBlur'),
+                darken: await getSetting('WorkSpaceBGDarken')
+            });
             existingBg.style.opacity = `${await getSetting('WorkSpaceBGOpacity')}`;
             await resizeWorkspaceBackground();
             isRefreshingBG = false;
@@ -1271,11 +1304,14 @@ async function createNewBackground(wallpaper, workspace, animationDuration) {
     background.src = wallpaper.link;
     // 使用 getSetting 获取值，现在会返回默认值
     const blur = await getSetting('WorkSpaceBGBlur');
+    const darken = await getSetting('WorkSpaceBGDarken');
     const opacity = await getSetting('WorkSpaceBGOpacity');
-    background.style.filter = `blur(${blur}px)`;
+    background.style.filter = buildBackgroundFilter({blur, darken});
     background.style.opacity = '0';
     background.draggable = false;
-    background.style.transition = `opacity ${animationDuration}ms ease-in`;
+    // filter stays on the element after the fade-in, so slider changes to blur
+    // or darken ease into place just like opacity does.
+    background.style.transition = `opacity ${animationDuration}ms ease-in, filter ${animationDuration}ms ease-in`;
 
     clip.appendChild(background);
     workspace.prepend(clip);
