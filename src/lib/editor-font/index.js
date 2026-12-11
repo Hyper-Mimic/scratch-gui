@@ -94,10 +94,21 @@ const buildCss = family => {
     //     text that way), the per-font previews in the fonts modal, the Google Fonts list above;
     //   - [class*="text-area"]: that same textarea, before any font has been set on it;
     //   - text/tspan: SVG text. Blockly's is covered by the injectionDiv rule below; everything
-    //     else that uses SVG text (the paint editor's own text, stage monitors) is project
-    //     content rather than UI, so it must keep the font it was drawn with.
+    //     else that uses SVG text (the paint editor's own text) is project content rather than
+    //     UI, so it must keep the font it was drawn with.
     rules += `html.${HTML_CLASS} body *:not([style*="font-family"]):not([class*="text-area"])` +
         `:not(text):not(tspan) {font-family:${stack} !important;}\n`;
+    // Stage monitors are project content too, but they are HTML <div>s, not SVG text, so the
+    // universal rule above does reach them. Restore the GUI font over the whole monitor subtree.
+    // A subtree :not() in the universal rule would widen its invalidation set to the whole
+    // document; a later, more specific rule wins on order instead. The doubled attribute selector
+    // and the three element :not()s only raise specificity above the universal rule, whose four
+    // :not() arguments give it (0,3,3) -- every monitor has a class, so the element exclusions are
+    // inert here.
+    const monitorRoot = `html.${HTML_CLASS} body [class*="monitor-overlay"]`;
+    rules += `${monitorRoot}[class*="monitor-overlay"]:not(text):not(tspan):not(svg),` +
+        `${monitorRoot}[class*="monitor-overlay"] *:not(text):not(tspan):not(svg)` +
+        `{font-family:${GUI_FONT} !important;}\n`;
     // Blockly draws its blocks and fields as SVG <text>, which does not follow the same
     // inheritance path as HTML. Scoped to Blockly's injection divs so it covers the workspace,
     // the flyout and the workspaces inside dialogs (custom procedures, mutators): each one is
