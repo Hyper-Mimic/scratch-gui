@@ -722,10 +722,13 @@ class Tab extends EventTargetShim {
             displayName = procedureCode;
         }
 
-        // TurboWarp vm.addAddonBlock 只接受字符串参数名，且其 namesIdsDefaults 的
-        // defaults 恒为空串（runtime.js addAddonBlock 硬编码）。这里做两层适配：
-        // 1) 把 addBlock 声明的对象参数 {name, default} 规范化为参数名字符串；
-        // 2) callback 前把空/缺省参数回填声明的 default（否则积木参数留空时收到 undefined/""）。
+        // addBlock 的对象参数 {name, default} 需要拆成两条信息传给 VM：
+        // 1) 参数名字符串 → vm.addAddonBlock.arguments（VM 只接受字符串名）；
+        // 2) default → vm.addAddonBlock.argumentDefaults。VM 会据此在 toolbox XML 里
+        //    生成带默认值的 shadow，积木拖出时参数框即预填该默认值（%s/%n 有效）。
+        // callback 里的回填保留：用户手动清空参数框时仍按声明的 default 兜底。
+        const argumentDefaults = args.map(arg =>
+            (arg && typeof arg === 'object' && 'name' in arg && 'default' in arg) ? arg.default : '');
         const wrappedCallback = (a, util) => {
             if (Array.isArray(args)) {
                 for (const arg of args) {
@@ -774,8 +777,9 @@ class Tab extends EventTargetShim {
         vm.addAddonBlock({
             procedureCode,
             arguments: args.map(arg => (typeof arg === 'object' && arg !== null && 'name' in arg ? arg.name : arg)),
+            argumentDefaults,
             callback: wrappedCallback,
-            // Ignored by VM but used by scratch-blocks traps
+            // Used by scratch-blocks traps
             displayName
         });
 
