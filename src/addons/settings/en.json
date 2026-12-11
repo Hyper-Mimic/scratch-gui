@@ -52,5 +52,6 @@
     "failedMessage": "{count} addons cannot be enabled:\n{failedList}",
     "pendingIndicator": "Pending",
     "incompatibleWith": "Incompatible with {plugins}",
-    "incompatiblePluginsLabel": "Incompatible plugins:"
+    "incompatiblePluginsLabel": "Incompatible plugins:",
+    "blockPreviewLabel": "Block preview"
 }

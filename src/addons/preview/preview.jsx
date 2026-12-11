@@ -323,7 +323,9 @@ class BlockShapePreview extends React.Component {
                 data-splash-theme={this.state.dark ? 'dark' : 'light'}
             >
                 <div className="apv-block-shape-toggle-row">
-                    <span className="apv-block-shape-toggle-label">积木预览</span>
+                    <span className="apv-block-shape-toggle-label">
+                        {this.props.previewLabel || 'Block preview'}
+                    </span>
                     <button
                         type="button"
                         className={

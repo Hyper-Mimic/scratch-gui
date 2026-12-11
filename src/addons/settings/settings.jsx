@@ -975,7 +975,10 @@ const Addon = ({
                         addonId={id}
                         settings={settings}
                         hoveredSettingId={hoveredSettingId}
-                        previewProps={{onAreaHover: setHoveredSettingId}}
+                        previewProps={{
+                            onAreaHover: setHoveredSettingId,
+                            previewLabel: settingsTranslations.blockPreviewLabel
+                        }}
                     />
                     {manifest.credits && (
                         <div className={styles.creditContainer}>

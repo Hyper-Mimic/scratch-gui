@@ -682,7 +682,8 @@
         "failedMessage": "{count} 个插件无法启用：\n{failedList}",
         "pendingIndicator": "待启用",
         "incompatibleWith": "与 {plugins} 不兼容",
-        "incompatiblePluginsLabel": "不兼容插件："
+        "incompatiblePluginsLabel": "不兼容插件：",
+        "blockPreviewLabel": "积木预览"
     },
     "zh-tw": {
         "addonFeedback": "附加元件回饋",

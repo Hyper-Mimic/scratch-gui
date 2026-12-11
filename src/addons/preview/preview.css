@@ -291,53 +291,56 @@
   margin-bottom: 12px;
 }
 
-/* 亮色模式（默认/基础值）：文字与开关轨道都用明显的深色，避免浅灰看不清 */
+/* 文字跟随设置页字体与正文色（$page-foreground），不写死亮/暗色值。 */
 .apv-block-shape-toggle-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: #1c1e21;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: bold;
+  color: var(--page-foreground, #1c1e21);
 }
 
-.apv-block-shape-root[data-splash-theme="dark"] .apv-block-shape-toggle-label {
-  color: #d6dae0;
-}
-
-/* 视觉开关（track + knob），跟随主题强调色 --looks-secondary */
+/* 开关与设置页 .switch 一致：40×22、#333 轨道、12px 圆形滑块、accent 高亮。 */
 .apv-toggle {
   position: relative;
+  display: block;
   width: 40px;
   height: 22px;
-  border: none;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--ui-black-transparent, rgba(0, 0, 0, 0.15));
+  border-radius: 12px;
+  background: #333;
   cursor: pointer;
   padding: 0;
-  transition: background-color 0.25s ease;
+  transition: 0.25s ease;
+  transition-property: background;
   flex: none;
 }
 
-.apv-block-shape-root[data-splash-theme="dark"] .apv-toggle {
-  background: rgba(255, 255, 255, 0.22);
+.apv-toggle:active,
+.apv-toggle:focus-within {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--looks-transparent, rgba(76, 151, 255, 0.35));
 }
 
 .apv-toggle-on {
-  background: var(--looks-secondary);
+  background: var(--looks-secondary, #4c97ff);
 }
 
 .apv-toggle-knob {
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
+  display: block;
+  width: 12px;
+  height: 12px;
   background: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-  transition: transform 0.25s ease;
+  border-radius: 6px;
+  top: 4px;
+  left: 4px;
+  transition: 0.25s ease;
+  transition-property: background, left;
 }
 
 .apv-toggle-on .apv-toggle-knob {
-  transform: translateX(18px);
+  left: auto;
+  right: 3px;
 }
 
 
