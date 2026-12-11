@@ -242,11 +242,12 @@ a:active, a:focus {
     width: 100%;
     height: 100%;
     filter: $filter-icon-black;
-    /* 与「高级设置」header 的箭头同款：0.2s 翻转，展开/收起都有过渡 */
-    transition: transform 0.2s ease-out;
+    /* 与「高级设置」header 的箭头同款：展开朝下、收起朝右，0.2s 旋转过渡 */
+    transform-origin: center;
+    transition: rotate 0.2s ease-out;
 }
-.addon-group-expand-icon[data-open="true"] {
-    transform: scaleY(-1);
+.addon-group-expand-icon[data-open="false"] {
+    rotate: -90deg;
 }
 
 /* 折叠容器，复刻「高级设置」Section 的 grid-template-rows 1fr -> 0fr：
