@@ -212,13 +212,20 @@ const injectStyle = () => {
     position: absolute;
     margin: 0;
     overflow: hidden;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    /* A real semi-transparent border sits INSIDE the box-shadow clip boundary: the outer
+       drop shadow is clipped to the border box, so the translucent white rim can only
+       show the dialog's own background beneath it, never the shadow. Draw the 4px rim as
+       the FIRST box-shadow layer instead -- shadows paint front-to-back, so the rim now
+       sits ON TOP of the drop shadow and its transparency blends with the shadow. The
+       rim follows border-radius just like a real border would. */
+    border: 0 !important;
+    box-shadow:
+        0 0 0 4px var(--ui-white-transparent),
+        0 12px 40px rgba(0, 0, 0, 0.35);
     display: flex;
     flex-direction: column;
-    /* .modal-content has a 4px border but is NOT box-sizing:border-box itself, so an inline
-       width/height would render larger than the value we clamp against the viewport and the
-       right/bottom edges would spill past the viewport. Force border-box so inline width/height
-       match getBoundingClientRect and the clamp stays accurate. */
+    /* Force border-box so the inline width/height we drive with match getBoundingClientRect,
+       which is what the viewport clamp and the remembered window box are measured against. */
     box-sizing: border-box;
 }
 /* modal.jsx wraps the header AND the children in one intermediate Box (direction=column, grow=1);
