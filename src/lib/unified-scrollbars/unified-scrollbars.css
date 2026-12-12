@@ -326,6 +326,24 @@
 }
 
 /*
+  middle-click-popup draws its OWN Blockly-style SVG scrollbar (.sa-mcp-preview-scrollbar,
+  which carries a "blockly" class and is already left alone by the global rule). Its scroller
+  (.sa-mcp-preview-container) hides the native bar itself with scrollbar-width:none / a 0px
+  ::-webkit-scrollbar, but neither uses !important -- so the global rule re-shows a native bar and
+  both appear side by side. Hide the native one here so only the addon's own scrollbar remains.
+  The track stays wheel/trackpad-scrollable, exactly like the toolbox exception above.
+*/
+[class*="hm-unified-scrollbars"] [class*="sa-mcp-preview-container"] {
+    scrollbar-width: none !important;
+}
+
+[class*="hm-unified-scrollbars"] [class*="sa-mcp-preview-container"]::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+
+/*
   List-monitor scroller: the global thumb ink (--ui-black-transparent) is only ~15%
   opaque, so Chrome's standard scrollbar paints it almost invisible at rest and it
   only appears under the pointer. The list body is a FIXED light surface -- it uses
