@@ -226,6 +226,13 @@
     justify-content: center;
     align-items: center;
     padding: .5rem;
+    /* The radar / bluetooth / tip icons inside are absolutely positioned with no top/left, so
+       they sit at their static position relative to the nearest positioned ancestor. Without this
+       their containing block falls through to the modal content (which does not scroll when the
+       dialog becomes a window), so they stay pinned to the dialog while the body scrolls behind
+       them. Making the activity area the containing block keeps their position but makes them
+       scroll together with the rest of the body. */
+    position: relative;
 }
 
 .scratch-link-help {

@@ -96,11 +96,12 @@ const MIN_HEIGHT = 240;
 // both need to stay fully visible.
 const PER_WINDOW_MIN = {
     customProceduresModal: {width: 620, height: 620},
-    // The "new variable" / "new list" prompt (`promptModal`) is short, but its content can still
-    // outgrow the global 240px floor once the cloud-variable info messages are shown -- and at
-    // that size the body overflows and scrolling reveals the transparent strip below it. Lift its
-    // floor to a height that always fits the whole prompt so it can never be shrunk into that state.
-    promptModal: {width: 360, height: 480}
+    // The "new variable" / "new list" prompt (`promptModal`) is short: a label, one input, a
+    // couple of radio buttons and the action row. Its body scrolls when the cloud-variable info
+    // messages appear (see the window-body `overflow:auto` rule above), so it needs no tall floor.
+    // `initialHeight` overrides the global INITIAL_MIN_HEIGHT for the first open only; `height` is
+    // the floor it can later be resized down to.
+    promptModal: {width: 360, height: 240, initialHeight: 280}
 };
 // A modal whose content is `margin: auto` centered has no reliable natural size; give it a
 // sane starting box when it first becomes a window.
@@ -220,39 +221,36 @@ const injectStyle = () => {
        match getBoundingClientRect and the clamp stays accurate. */
     box-sizing: border-box;
 }
-/* The window body (any direct child that is not the title bar) should grow with the
-   window height and scroll internally instead of keeping its natural height. */
+/* modal.jsx wraps the header AND the children in one intermediate Box (direction=column, grow=1);
+   that Box is .modal-content's only direct child and the header is a child of it. Make the Box a
+   plain column that does NOT scroll, so the header never sits inside a scroll container at all. */
 [class*="modal_modal-content"][data-hm-window] > :not([class*="modal_header"]),
 [class*="modal-content"][data-hm-window] > :not([class*="modal_header"]) {
     flex: 1 1 auto;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+/* The window body is the intermediate Box's child other than the title bar. It ALONE scrolls, so
+   the scrollbar sits below the header instead of spanning the whole dialog, and the header cannot
+   scroll away or let content bleed through its background. Matched structurally, not by a body
+   class name, so dialogs without one still scroll. */
+[class*="modal_modal-content"][data-hm-window] > :not([class*="modal_header"]) > :not([class*="modal_header"]),
+[class*="modal-content"][data-hm-window] > :not([class*="modal_header"]) > :not([class*="modal_header"]) {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
     overflow: auto;
     /* Stop a wheel that reaches the body's scroll limit from chaining to the window underneath. */
     overscroll-behavior: contain;
 }
-[class*="modal_modal-content"][data-hm-window] > [class*="modal_header"],
-[class*="modal-content"][data-hm-window] > [class*="modal_header"] {
-    flex: 0 0 auto;
-}
 /* Some modal bodies pin a viewport-relative max-height (e.g. settings-modal ".body" uses
-   "max-height: calc(100vh - 250px)"). Lift it inside a window so the body grows with the
-   resized window instead of staying locked to its natural viewport height.
-
-   ".body" is NOT a direct child of ".modal-content" — react-modal's children are wrapped in a
-   "Box" (direction=column, grow=1) before the header/body, so we match it at any depth. */
+   "max-height: calc(100vh - 250px)"). Lift it inside a window so a deeply nested body grows with
+   the resized window instead of staying locked to its natural viewport height. */
 [class*="modal_modal-content"][data-hm-window] [class*="body"],
 [class*="modal-content"][data-hm-window] [class*="body"] {
     max-height: none;
-    flex: 1 1 auto;
-    min-height: 0;
-    overscroll-behavior: contain;
-}
-/* The intermediate Box wrapper (direction=column) must become a proper column so the body
-   above can flex against it. */
-[class*="modal_modal-content"][data-hm-window] > :not([class*="modal_header"]),
-[class*="modal-content"][data-hm-window] > :not([class*="modal_header"]) {
-    display: flex;
-    flex-direction: column;
 }
 /* No cursor here on purpose: a title bar carries buttons and a title, and a permanent move
    cursor over all of it looks wrong (and would have to be un-set again over the children). */
@@ -261,6 +259,7 @@ const injectStyle = () => {
     user-select: none;
     /* Touch: a drag that begins on the title bar must not scroll or zoom the page underneath it. */
     touch-action: none;
+    flex: 0 0 auto;
 }
 /* Drop the full-screen backdrop so the window floats over the editor. */
 [class*="modal_modal-overlay"][data-hm-window-overlay],
@@ -360,9 +359,12 @@ const attach = content => {
         Math.min(INITIAL_MIN_WIDTH, viewportW),
         minWidth
     );
+    // A modal can declare its own initial height to replace the global 480 floor (short prompts
+    // otherwise open with a large empty area). It still cannot go below the modal's own minimum.
+    const initialMinHeight = windowMin.initialHeight || INITIAL_MIN_HEIGHT;
     const initialHeight = Math.max(
         rect.height > MIN_HEIGHT ? rect.height : Math.min(DEFAULT_HEIGHT, viewportH),
-        Math.min(INITIAL_MIN_HEIGHT, viewportH),
+        Math.min(initialMinHeight, viewportH),
         minHeight
     );
     const box = saved ? Object.assign({}, saved) : {
