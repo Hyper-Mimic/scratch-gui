@@ -18,6 +18,8 @@
     "bookmark/add-block-bookmark": "为此积木添加书签",
     "bookmark/follow-block": "跟随积木",
     "bookmark/block-missing": "积木已不存在",
+    "bookmark/type-workspace": "工作区",
+    "bookmark/type-block": "积木",
     "bookmark/block-bookmark-hint": "右键点击积木可添加跟随它的书签，之后即使移动积木也能正确跳转。",
     "bookmark/shift-jump-hint": "按住 Shift 再点击跳转，跳转后弹窗不会关闭。",
     "bookmark/color-hint": "点击颜色圆点可修改书签在小地图上的标记颜色。",

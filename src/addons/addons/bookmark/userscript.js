@@ -537,18 +537,18 @@ export default async ({ addon, msg, console }) => {
 
         const metaRow = document.createElement("div");
         metaRow.className = "sa-bookmark-meta";
+
+        // Type badge: a bookmark either pins the workspace view or follows a
+        // block. blockId is only set by the right-click-a-block action.
+        const typeTag = document.createElement("div");
+        typeTag.className = "sa-bookmark-type";
+        typeTag.textContent = bookmark.blockId ? msg("type-block") : msg("type-workspace");
+        metaRow.appendChild(typeTag);
+
         const bookmarkTime = document.createElement("span");
         bookmarkTime.className = "sa-bookmark-time";
         bookmarkTime.textContent = new Date(bookmark.timestamp).toLocaleString();
         metaRow.appendChild(bookmarkTime);
-
-        if (bookmark.blockId) {
-          const missing = !getWorkspace().getBlockById(bookmark.blockId);
-          const blockTag = document.createElement("span");
-          blockTag.className = `sa-bookmark-block-tag${missing ? " missing" : ""}`;
-          blockTag.textContent = missing ? msg("block-missing") : msg("follow-block");
-          metaRow.appendChild(blockTag);
-        }
 
         bookmarkInfo.appendChild(bookmarkName);
         bookmarkInfo.appendChild(metaRow);

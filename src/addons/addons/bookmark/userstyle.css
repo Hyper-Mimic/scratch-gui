@@ -178,7 +178,7 @@
     color: var(--text-primary-transparent);
 }
 
-/* Time + optional "follows a block" badge share one line. */
+/* Time + type badge share one line. */
 .sa-bookmark-meta {
     display: flex;
     align-items: center;
@@ -186,7 +186,8 @@
     gap: 0.5rem;
 }
 
-.sa-bookmark-block-tag {
+/* Type badge ("Workspace" / "Block"). */
+.sa-bookmark-type {
     font-size: 0.7rem;
     font-weight: 600;
     line-height: 1.4;
@@ -194,11 +195,6 @@
     border: 1px solid var(--looks-secondary);
     border-radius: 999px;
     color: var(--looks-secondary);
-}
-
-.sa-bookmark-block-tag.missing {
-    border-color: var(--ui-black-transparent);
-    color: var(--text-primary-transparent);
 }
 
 /* ===== 空状态里的第二行说明（纯 <span>，按位置选中，不额外挂类） =====
@@ -254,6 +250,14 @@
     padding-top: 1rem;
     border-top: 1px solid var(--ui-black-transparent);
     flex-shrink: 0;
+    /* "Turn modals into windows" injects a generic rule that gives EVERY non-header child of the
+       content box `flex:1 1 auto; overflow:auto`. The bookmark content has two children -- the list
+       and this form -- so the form was stretched too: its contents floated up with a empty gap
+       below, and adding bookmarks (which changes the list's flex share) moved it. Pin it back to a
+       fixed-size footer at the bottom; only the list should grow/scroll. !important is needed: the
+       injected selector is far more specific and is inserted after this stylesheet. */
+    flex: 0 0 auto !important;
+    overflow: visible !important;
 }
 
 .sa-bookmark-add-form label {

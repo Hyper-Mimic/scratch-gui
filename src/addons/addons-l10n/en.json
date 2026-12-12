@@ -18,6 +18,8 @@
     "bookmark/add-block-bookmark": "Add bookmark to this block",
     "bookmark/follow-block": "Follows a block",
     "bookmark/block-missing": "Block no longer exists",
+    "bookmark/type-workspace": "Workspace",
+    "bookmark/type-block": "Block",
     "bookmark/block-bookmark-hint": "Right-click a block to add a bookmark that follows it, even after the block is moved.",
     "bookmark/shift-jump-hint": "Hold Shift while clicking Jump to keep this panel open after jumping.",
     "bookmark/color-hint": "Click a colour dot to change the bookmark's marker colour on the minimap.",
