@@ -117,7 +117,7 @@
     "debugger/unpause": "继续",
     "debugger/block-start-timer": "开始计时 %s",
     "debugger/block-stop-timer": "结束计时 %s",
-    "debugger/default-timer-label": "计时器",
+    "debugger/default-timer-label": "计时器1",
     "debugger/tab-timing": "计时器",
     "debugger/timing-no-timers": "没有可显示的计时数据。",
     "debugger/timing-label": "标签",
