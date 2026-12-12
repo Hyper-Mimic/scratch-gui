@@ -93,6 +93,17 @@
     z-index: $z-index-drag-layer; /* make blocks match gui drag layer */
 }
 
+/* Box-select drags lift the grabbed/main block onto .blocklyBlockDragSurface above, but the
+   OTHER selected stacks ride on this sibling surface, which scratch-blocks ships at z-index 45
+   (above the flyout/toolbox but below the block drag surface). Since the stage/sprite-selector
+   column was raised to z-index 102, those followers got painted UNDER the stage while the main
+   block stayed on top -- only the main block could hover over the stage and selector. Put the
+   follower surface on the same GUI drag layer as the main block so the whole selection floats
+   together. This surface is display:none except during a box drag, so it holds no layer at rest. */
+.blocks :global(.blocklyBoxDragFollowerSurface) {
+    z-index: $z-index-drag-layer;
+}
+
 /*
     Both drag surfaces are <svg> children of blocklySvg, and an SVG transform is never
     composited on its own: every frame of a canvas pan or block drag invalidates the whole
