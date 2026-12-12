@@ -1,0 +1,13 @@
+/* Cancel the inline minWidth/minHeight that components/gui/gui.jsx writes on the page wrapper.
+   The editor is then free to shrink below its comfortable size, letting the browser window be
+   smaller than the layout's nominal minimum. Scoped to the editor's page wrapper so the project
+   page (which has no page wrapper) is untouched.
+
+   Attribute selectors throughout: webpack runs every .css through CSS Modules, so a plain
+   `.hm-no-min-viewport` would be rewritten to a hashed name and never match the literal class
+   the JS toggles on <body>. Attribute selectors are left alone and also reach gui.css's
+   hashed page-wrapper class. */
+[class*="hm-no-min-viewport"] [class*="gui_page-wrapper_"] {
+    min-width: 0 !important;
+    min-height: 0 !important;
+}

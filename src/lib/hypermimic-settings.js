@@ -121,6 +121,11 @@ const SETTING_EDITOR_FONT = 'editorFont';
 // encoded, or null when the family refers to a font already installed on the computer. Kept
 // separate from SETTING_EDITOR_FONT so a system font needs no data at all.
 const SETTING_EDITOR_FONT_DATA = 'editorFontData';
+// Whether the editor's page wrapper declares a minimum viewport width/height. The GUI normally
+// writes an inline minWidth/minHeight so the layout never collapses in a small window (scrollbars
+// appear instead). Turning this on removes that floor, letting the editor shrink to any size.
+// See lib/no-min-viewport/index.js.
+const SETTING_NO_MIN_VIEWPORT = 'noMinViewport';
 
 const DEFAULTS = {
     [SETTING_BLOCK_PALETTE_UNCLIP]: BLOCK_PALETTE_UNCLIP_DEFAULT,
@@ -151,7 +156,8 @@ const DEFAULTS = {
     [SETTING_SELECTOR_RESIZE]: false,
     [SETTING_BACKPACK_RESIZE]: false,
     [SETTING_EDITOR_FONT]: '',
-    [SETTING_EDITOR_FONT_DATA]: null
+    [SETTING_EDITOR_FONT_DATA]: null,
+    [SETTING_NO_MIN_VIEWPORT]: false
 };
 
 // Reject values that are not part of a setting's allowed set, so that a hand-edited
@@ -312,5 +318,6 @@ export {
     SETTING_SELECTOR_RESIZE,
     SETTING_BACKPACK_RESIZE,
     SETTING_EDITOR_FONT,
-    SETTING_EDITOR_FONT_DATA
+    SETTING_EDITOR_FONT_DATA,
+    SETTING_NO_MIN_VIEWPORT
 };

@@ -4773,6 +4773,8 @@
         "hm.settingsModal.selectorResizeHelp": "开启后可以拖动造型 / 声音列表与编辑器之间的分隔线，把列表加宽（宽度从编辑器让出来）；双击分隔线可恢复原宽。",
         "hm.settingsModal.backpackResize": "允许改变书包的高度",
         "hm.settingsModal.backpackResizeHelp": "开启后可以拖动书包上边缘的分隔线，把书包加高（高度从上方选项卡让出来）；双击分隔线可恢复原高。",
+        "hm.settingsModal.noMinViewport": "不指定浏览器视口最小宽高度",
+        "hm.settingsModal.noMinViewportHelp": "默认情况下，编辑器会保持一个最小宽度和高度，当浏览器窗口比它更小时会显示滚动条。开启后将取消这个最小尺寸，让编辑器缩小以适应任意窗口大小。",
         "hm.settingsModal.workspaceToolbox": "工作区工具箱",
         "hm.settingsModal.workspaceToolboxHelp": "在积木工作区右上角添加一个工具箱按钮，点击后展开为一组工具按钮。",
         "hm.settingsModal.workspaceMinimap": "在 {corner} 显示小地图",

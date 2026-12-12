@@ -38,6 +38,8 @@ import {initResizeStage} from './resize-stage/index.js';
 import {initResizeSelector} from './resize-selector/index.js';
 import {initResizeBackpack} from './resize-backpack/index.js';
 import {initResizeTitle} from './resize-title/index.js';
+import {initColorPickerBackdrop} from './color-picker-backdrop/index.js';
+import {initNoMinViewport} from './no-min-viewport/index.js';
 import {installBlocklyDialogs} from './alert-dialogs.js';
 
 const initHyperMimic = () => {
@@ -120,6 +122,15 @@ const initHyperMimic = () => {
     // The project-title field can be widened past the GUI's 12rem cap by dragging a strip on its
     // inner edge. The strip uses the same look as the stage/selector dividers and follows RTL.
     initResizeTitle();
+
+    // All three eyedroppers dim the whole GUI (not just the stage column) with a hole left over
+    // the surface being sampled, so picking stays usable from the paint editor and block inputs.
+    initColorPickerBackdrop();
+
+    // HyperMimic-only editor setting: let the editor shrink below its default minimum viewport
+    // size instead of showing scrollbars when the browser window is small. Toggles a class on
+    // <body>; cancels the inline minWidth/minHeight written on the GUI's page wrapper.
+    initNoMinViewport();
 
     // Apply the alert-style setting to Blockly's own alert/confirm calls too,
     // for builds where scratch-blocks was loaded before this bootstrap ran.

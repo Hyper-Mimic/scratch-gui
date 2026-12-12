@@ -62,7 +62,8 @@ import {
     SETTING_STAGE_COLUMN_RESIZE,
     SETTING_SELECTOR_RESIZE,
     SETTING_BACKPACK_RESIZE,
-    SETTING_EDITOR_FONT
+    SETTING_EDITOR_FONT,
+    SETTING_NO_MIN_VIEWPORT
 } from '../../lib/hypermimic-settings.js';
 
 /* eslint-disable react/no-multi-comp */
@@ -179,6 +180,17 @@ const messages = defineMessages({
         defaultMessage: 'Lets you drag the divider along the top edge of the backpack to make it taller, taking the room from the tabs above; double-click the divider to go back.',
         description: 'Backpack height resize setting help',
         id: 'hm.settingsModal.backpackResizeHelp'
+    },
+    noMinViewport: {
+        defaultMessage: 'Do not Specify a Minimum Browser Viewport Width/Height',
+        description: 'No minimum viewport size setting',
+        id: 'hm.settingsModal.noMinViewport'
+    },
+    noMinViewportHelp: {
+        // eslint-disable-next-line max-len
+        defaultMessage: 'By default the editor keeps a minimum width and height, showing scrollbars when the browser window is smaller than that. Turn this on to remove the minimum and let the editor shrink to fit any window size.',
+        description: 'No minimum viewport size setting help',
+        id: 'hm.settingsModal.noMinViewportHelp'
     },
     editorFontSection: {
         defaultMessage: 'Editor Font',
@@ -1894,6 +1906,12 @@ class SettingsModalComponent extends React.Component {
                                     onChange={this.handleToggleSetting(SETTING_BACKPACK_RESIZE)}
                                     label={<FormattedMessage {...messages.backpackResize} />}
                                     help={<FormattedMessage {...messages.backpackResizeHelp} />}
+                                />
+                                <BooleanSetting
+                                    value={settings.noMinViewport}
+                                    onChange={this.handleToggleSetting(SETTING_NO_MIN_VIEWPORT)}
+                                    label={<FormattedMessage {...messages.noMinViewport} />}
+                                    help={<FormattedMessage {...messages.noMinViewportHelp} />}
                                 />
                             </Section>
                             <Section
