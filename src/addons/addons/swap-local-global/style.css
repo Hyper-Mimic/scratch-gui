@@ -5,3 +5,51 @@
   /* resolves scratch class style conflict */
   display: block;
 }
+
+/* Match the GUI's FancyCheckbox / FancyRadio (src/components/tw-fancy-checkbox), so these
+   options look identical to the native "new variable" prompt. */
+.sa-swap-local-global-checkbox,
+.sa-swap-local-global-radio {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex-shrink: 0;
+  border: 1px solid var(--ui-black-transparent);
+  background-color: var(--ui-white);
+  background-size: 100%;
+  outline: none;
+  cursor: pointer;
+  transition: background-color .2s, border-color .2s;
+}
+.sa-swap-local-global-checkbox {
+  border-radius: 4px;
+}
+.sa-swap-local-global-radio {
+  border-radius: 50%;
+}
+.sa-swap-local-global-checkbox:hover,
+.sa-swap-local-global-checkbox:focus,
+.sa-swap-local-global-checkbox:active,
+.sa-swap-local-global-checkbox:checked,
+.sa-swap-local-global-radio:hover,
+.sa-swap-local-global-radio:focus,
+.sa-swap-local-global-radio:active,
+.sa-swap-local-global-radio:checked {
+  border-color: var(--looks-secondary);
+}
+.sa-swap-local-global-checkbox:focus,
+.sa-swap-local-global-checkbox:active,
+.sa-swap-local-global-radio:focus,
+.sa-swap-local-global-radio:active {
+  box-shadow: 0 0 0 3px var(--looks-transparent);
+}
+.sa-swap-local-global-checkbox:checked {
+  background-color: var(--looks-secondary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12l6 6L20 6' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.sa-swap-local-global-radio:checked {
+  background-color: var(--looks-secondary);
+  background-image: radial-gradient(circle, var(--ui-white) 0 4px, transparent 4.5px);
+}

@@ -255,6 +255,7 @@ export default async function ({ addon, msg, console }) {
     }
 
     const root = document.createElement("div");
+    root.classList.add("sa-swap-local-global-options");
     addon.tab.displayNoneWhileDisabled(root);
 
     const createLabeledInput = (text, value) => {
@@ -262,10 +263,12 @@ export default async function ({ addon, msg, console }) {
       const input = document.createElement("input");
       if (value === "checkbox") {
         input.type = "checkbox";
+        input.classList.add("sa-swap-local-global-checkbox");
       } else {
         input.name = "variableScopeOption";
         input.type = "radio";
         input.value = value;
+        input.classList.add("sa-swap-local-global-radio");
       }
       outer.appendChild(input);
       const label = document.createElement("span");
@@ -352,6 +355,17 @@ export default async function ({ addon, msg, console }) {
   };
 
   // https://github.com/scratchfoundation/scratch-blocks/blob/c5014f61e2e538e99601a9e0cb39e339e44c3910/core/variables.js#L470
+  // Every variable/list prompt goes through ScratchBlocks.prompt. Any options this addon injected
+  // for a previous prompt must be removed when a fresh prompt opens: with "turn modals into
+  // windows" the promptModal DOM is reused, so a plain "new variable/list" prompt would otherwise
+  // render its native options on top of the stale injected ones, showing two copies. Rename goes
+  // through this too, and re-injects its own options right after (see the renameVariable wrapper).
+  const originalPrompt = ScratchBlocks.prompt;
+  ScratchBlocks.prompt = function (...args) {
+    document.querySelectorAll(".sa-swap-local-global-options").forEach(node => node.remove());
+    return originalPrompt.apply(this, args);
+  };
+
   const originalRenameVariable = ScratchBlocks.Variables.renameVariable;
   ScratchBlocks.Variables.renameVariable = function (workspace, variable, opt_callback) {
     const ret = originalRenameVariable.call(this, workspace, variable, (...args) => {
