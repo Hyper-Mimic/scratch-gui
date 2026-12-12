@@ -304,6 +304,13 @@ class Blocks extends React.Component {
         this.state = {
             prompt: null
         };
+        // Incremented on every prompt open and used as the <Prompt> key. A fresh key forces React
+        // to mount a new Prompt (and reset its transient state -- cloudSelected, globalSelected,
+        // inputValue). With "turn modals into windows" on, the floating window does not block the
+        // workspace, so a second prompt can be opened while the first is still mounted (e.g. still
+        // playing its exit animation). Without a key React reuses the same instance and the first
+        // prompt's cloud selection leaks into the next one as a stale cloud-variable hint.
+        this._promptKey = 0;
         this.onTargetsUpdate = debounce(this.onTargetsUpdate, 100);
         // Throttle for the palette's x/y shadow blocks. See onTargetsUpdate for why.
         this._flyoutXYLastWrite = 0;
@@ -1247,7 +1254,7 @@ class Blocks extends React.Component {
         this.blocks = blocks;
     }
     handlePromptStart (message, defaultValue, callback, optTitle, optVarType) {
-        const p = {prompt: {callback, message, defaultValue}};
+        const p = {prompt: {callback, message, defaultValue, key: ++this._promptKey}};
         p.prompt.title = optTitle ? optTitle :
             this.ScratchBlocks.Msg.VARIABLE_MODAL_TITLE;
         p.prompt.varType = typeof optVarType === 'string' ?
@@ -1383,6 +1390,7 @@ class Blocks extends React.Component {
                 />
                 {this.state.prompt ? (
                     <Prompt
+                        key={this.state.prompt.key}
                         defaultValue={this.state.prompt.defaultValue}
                         isStage={vm.runtime.getEditingTarget().isStage}
                         showListMessage={this.state.prompt.varType === this.ScratchBlocks.LIST_VARIABLE_TYPE}
