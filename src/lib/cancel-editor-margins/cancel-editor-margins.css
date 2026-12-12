@@ -64,6 +64,14 @@
     border-left: 0 !important;
 }
 
+/* Sprite info panel (name / coordinates): drop only the two top corners. The source
+   rule sets border-top-{left,right}-radius: $space while the bottom edge is just a hairline,
+   so zeroing both top corners squares it off to match the borderless stage column. */
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="sprite-info_sprite-info_"] {
+    border-top-left-radius: 0 !important;
+    border-top-right-radius: 0 !important;
+}
+
 /* Stage selector thumbnail: loses its left gap and square top corners. */
 [class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="stage-selector_stage-selector_"] {
     margin-left: 0 !important;
