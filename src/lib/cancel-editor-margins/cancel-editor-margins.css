@@ -15,21 +15,21 @@
 */
 
 /* Block workspace container: drop the top/bottom border and the rounded right edge. */
-[class*="hm-cancel-editor-margins"] [class*="injectionDiv"],
-[class*="hm-cancel-editor-margins"] [class*="asset-panel_wrapper_"] {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="injectionDiv"],
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="asset-panel_wrapper_"] {
     border-top-width: 0 !important;
     border-bottom-width: 0 !important;
     border-radius: 0 !important;
 }
 
 /* Stage column: stage + sprite/stage selectors lose their side padding. */
-[class*="hm-cancel-editor-margins"] [class*="gui_stage-and-target-wrapper"] {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="gui_stage-and-target-wrapper"] {
     padding-left: 0 !important;
     padding-right: 0 !important;
 }
 
 /* Sprite/stage selector pane loses the gap that separated it from the stage. */
-[class*="hm-cancel-editor-margins"] [class*="gui_target-wrapper"] {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="gui_target-wrapper"] {
     padding-top: 0 !important;
 }
 
@@ -41,14 +41,14 @@
     :not([class*="stage_full-screen"]) keeps the full screen stage bordered -- AstraEditor
     gets that for free from a lower-specificity rule, but a body-scoped selector would win.
 */
-[class*="hm-cancel-editor-margins"] [class*="stage_stage_"]:not([class*="stage_stage-"]):not([class*="stage_full-screen"]) {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="stage_stage_"]:not([class*="stage_stage-"]):not([class*="stage_full-screen"]) {
     border-radius: 0 !important;
     border: 0 !important;
     border-top: $stage-standard-border-width solid $ui-black-transparent !important;
 }
 
 /* Backpack header: square corners, border only where it meets the stage column. */
-[class*="hm-cancel-editor-margins"] [class*="backpack_backpack-header"] {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="backpack_backpack-header"] {
     margin: 0 !important;
     border-radius: 0 !important;
     border: 0 !important;
@@ -57,7 +57,7 @@
 }
 
 /* Sprite selector pane: loses its right gap and square corners (top corners). */
-[class*="hm-cancel-editor-margins"] [class*="sprite-selector_sprite-selector_"] {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="sprite-selector_sprite-selector_"] {
     margin-right: 0 !important;
     border-radius: 0 !important;
     border-right: 0 !important;
@@ -65,23 +65,23 @@
 }
 
 /* Stage selector thumbnail: loses its left gap and square top corners. */
-[class*="hm-cancel-editor-margins"] [class*="stage-selector_stage-selector_"] {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="stage-selector_stage-selector_"] {
     margin-left: 0 !important;
     border-radius: 0 !important;
 }
 
 /* Stage selector wrapper: loses the left gap that separated it from the sprite pane. */
-[class*="hm-cancel-editor-margins"] [class*="target-pane_stage-selector-wrapper"] {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="target-pane_stage-selector-wrapper"] {
     margin-left: 0 !important;
 }
 
 /* Stage selector header: square corners to match the thumbnail. */
-[class*="hm-cancel-editor-margins"] [class*="stage-selector_header_"] {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="stage-selector_header_"] {
     border-radius: 0 !important;
 }
 
 /* Asset panel wrapper (costume/sound/backdrop list): square corners. */
-[class*="hm-cancel-editor-margins"] [class*="asset-panel_wrapper_"] {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="asset-panel_wrapper_"] {
     border-radius: 0 !important;
 }
 
@@ -90,11 +90,11 @@
     and this setting is on, the floating stage-size-row is pinned to the right with a 0.5rem
     gap. Collapse that gap so it sits flush, like the rest of the borderless layout.
 */
-[class*="hm-cancel-editor-margins"] [class*="sa-stage-hidden"] [class*="stage-header_stage-size-row"] {
+[class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="sa-stage-hidden"] [class*="stage-header_stage-size-row"] {
     right: 0 !important;
 }
 
-[dir="rtl"] [class*="hm-cancel-editor-margins"] [class*="sa-stage-hidden"] [class*="stage-header_stage-size-row"] {
+[dir="rtl"] [class*="hm-cancel-editor-margins"] [class*="gui_page-wrapper_"] [class*="sa-stage-hidden"] [class*="stage-header_stage-size-row"] {
     right: auto !important;
     left: 0 !important;
 }
