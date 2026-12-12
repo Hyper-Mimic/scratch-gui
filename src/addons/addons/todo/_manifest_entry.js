@@ -7,6 +7,10 @@ const manifest = {
         {
             "name": "KOSHINO",
             "link": "https://github.com/KOSHINOawa"
+        },
+        {
+        "name": "Clyain",
+        "link": "https://github.com/Clyain"
         }
     ],
     "enabledByDefault": true,

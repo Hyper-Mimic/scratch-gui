@@ -10,6 +10,10 @@ const manifest = {
     {
       "name": "Tacodiva",
       "link": "https://github.com/Tacodiva"
+    },
+    {
+      "name": "Clyain",
+      "link": "https://github.com/Clyain"
     }
   ],
   "enabledByDefault": false,

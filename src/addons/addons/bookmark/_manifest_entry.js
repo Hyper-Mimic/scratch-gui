@@ -7,6 +7,10 @@ const manifest = {
     {
       "name": "Cyberexplorer",
       "link": "https://github.com/lanwywritexu"
+    },
+    {
+      "name": "Clyain",
+      "link": "https://github.com/Clyain"
     }
   ],
   "dynamicDisable": true,
