@@ -178,6 +178,13 @@
   line-height: 1.2;
   height: 100%;
   contain: strict;
+  /* Log text must stay selectable/copyable even though html/body disable user selection for the
+     rest of the editor. Override the inherited rule (including the vendor-prefixed forms) here;
+     a value declared on the element always wins over one inherited from body, so no !important. */
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  -ms-user-select: text;
+  user-select: text;
   /* Theme-aware scrollbar (see .sa-debugger-tab-content for rationale). */
   scrollbar-width: thin;
   scrollbar-color: var(--ui-black-transparent) var(--ui-modal-background);
@@ -210,6 +217,12 @@
   height: 100%;
   font-size: 20px;
   font-style: italic;
+  /* This is a placeholder, not log content: keep it unselectable. The parent log-inner opts back
+     into selection so real log rows are copyable, so opt out explicitly here. */
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
 }
 
 .sa-debugger-log-end {
