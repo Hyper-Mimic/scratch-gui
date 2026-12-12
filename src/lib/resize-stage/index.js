@@ -169,20 +169,22 @@ const scheduleBackgroundLayout = () => {
 
 // A few parts of the editor only re-measure themselves on a window resize, and the paint editor's
 // canvas is one of them (paper.js resizes its view from that event): without this the costume
-// canvas keeps its old bitmap size and gets stretched horizontally by the container. The event is
-// throttled -- it wakes a handful of listeners, and a drag does not need it on every frame.
-let windowResizeTimer = null;
+// canvas keeps its old bitmap size and gets stretched horizontally by the container. This was a
+// 150ms setTimeout, which let the container narrow for several frames before the canvas caught up
+// -- the picture looked squashed and then snapped back. Coalesce the dispatch to one per animation
+// frame, before paint, so the canvas re-measures in the same frame its container changed.
+let windowResizeFrame = 0;
 
 const dispatchWindowResize = () => {
     window.dispatchEvent(new Event('resize'));
 };
 
 const scheduleWindowResize = () => {
-    if (windowResizeTimer) return;
-    windowResizeTimer = window.setTimeout(() => {
-        windowResizeTimer = null;
+    if (windowResizeFrame) return;
+    windowResizeFrame = window.requestAnimationFrame(() => {
+        windowResizeFrame = 0;
         dispatchWindowResize();
-    }, 150);
+    });
 };
 
 const getColumn = () => document.querySelector(COLUMN_SELECTOR);
@@ -905,6 +907,10 @@ const onHandleMouseUp = () => {
     if (headerWidthFrame) {
         cancelAnimationFrame(headerWidthFrame);
         headerWidthFrame = 0;
+    }
+    if (windowResizeFrame) {
+        cancelAnimationFrame(windowResizeFrame);
+        windowResizeFrame = 0;
     }
     if (handle) handle.classList.remove(DRAGGING_CLASS);
     if (document.body) document.body.style.cursor = '';

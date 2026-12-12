@@ -198,16 +198,19 @@ const clampStoredWidth = list => {
 
 // The asset editor -- the paint editor above all -- sizes its canvas from the container and only
 // re-measures on a window resize, so while the divider moves it has to be told, or the drawing
-// area keeps its old width and reads as squashed. Throttled: that re-measure costs far more than
-// writing the list's width does.
-let windowResizeTimer = 0;
+// area keeps its old width and reads as squashed. This used to be a 150ms setTimeout, which let
+// the container narrow for several frames while the canvas still held its old bitmap: the picture
+// was horizontally squashed for ~150ms and then snapped back. Dispatch on the next animation
+// frame instead (coalesced to at most one per frame), before the browser paints, so the canvas
+// re-measures in the same frame its container changed and never shows the squashed intermediate.
+let windowResizeFrame = 0;
 const dispatchWindowResize = () => window.dispatchEvent(new Event('resize'));
 const scheduleWindowResize = () => {
-    if (windowResizeTimer) return;
-    windowResizeTimer = window.setTimeout(() => {
-        windowResizeTimer = 0;
+    if (windowResizeFrame) return;
+    windowResizeFrame = window.requestAnimationFrame(() => {
+        windowResizeFrame = 0;
         dispatchWindowResize();
-    }, 150);
+    });
 };
 
 const onHandleMouseDown = e => {
@@ -273,12 +276,12 @@ const onHandleMouseUp = () => {
     document.removeEventListener('pointerup', onHandleMouseUp, false);
     document.removeEventListener('pointercancel', onHandleMouseUp, false);
     window.removeEventListener('blur', onHandleMouseUp, false);
-    if (windowResizeTimer) {
-        clearTimeout(windowResizeTimer);
-        windowResizeTimer = 0;
+    if (windowResizeFrame) {
+        cancelAnimationFrame(windowResizeFrame);
+        windowResizeFrame = 0;
     }
-    // One last pass so the editor is right for the width the drag ended on, even if it was too
-    // short for the throttle above to fire.
+    // One last pass so the editor is right for the width the drag ended on, even if no frame
+    // landed between the last move and the release.
     if (state) dispatchWindowResize();
 };
 
@@ -316,6 +319,10 @@ const unmount = () => {
     if (columnFrame) {
         cancelAnimationFrame(columnFrame);
         columnFrame = 0;
+    }
+    if (windowResizeFrame) {
+        cancelAnimationFrame(windowResizeFrame);
+        windowResizeFrame = 0;
     }
     for (const handle of document.querySelectorAll(`.${HANDLE_CLASS}`)) handle.remove();
     for (const list of document.querySelectorAll(SELECTOR_SELECTOR)) {
