@@ -37,6 +37,7 @@ import {initEditorFont} from './editor-font/index.js';
 import {initResizeStage} from './resize-stage/index.js';
 import {initResizeSelector} from './resize-selector/index.js';
 import {initResizeBackpack} from './resize-backpack/index.js';
+import {initResizeTitle} from './resize-title/index.js';
 import {installBlocklyDialogs} from './alert-dialogs.js';
 
 const initHyperMimic = () => {
@@ -115,6 +116,10 @@ const initHyperMimic = () => {
     // HyperMimic-only editor setting: the backpack strip can be made taller by dragging the
     // divider along its top edge; the room comes out of the tabs above it.
     initResizeBackpack();
+
+    // The project-title field can be widened past the GUI's 12rem cap by dragging a strip on its
+    // inner edge. The strip uses the same look as the stage/selector dividers and follows RTL.
+    initResizeTitle();
 
     // Apply the alert-style setting to Blockly's own alert/confirm calls too,
     // for builds where scratch-blocks was loaded before this bootstrap ran.
