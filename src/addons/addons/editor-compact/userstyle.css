@@ -736,7 +736,8 @@ body:not(.sa-columns-enabled) [class*="gui_tab-panel"] [class*="gui_extension-bu
   gap: 0.5rem;
 }
 .sa-bookmark-action-button,
-.sa-bookmark-add-form button {
+/* 只作用于「添加书签」按钮；用后代选择器会命中色板圆点并把 20x20 撑成椭圆。 */
+.sa-bookmark-add-form > button {
   padding: 0.4rem 0.875rem;
   font-size: 0.8rem;
 }
