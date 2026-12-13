@@ -28,3 +28,5 @@ Done 新插件：像gandi3的内置插件“积木输入框增强”一样的：
 Done 新高级设置/新插件：像gandi3的功能“小地图”一样的：工作区小地图。
 Done 跟进上游的vm
 Done 绘图编辑器适配触屏
+// TODO 恢复插件sprite-folders，并完善相关功能
+// TODO 将desktop的版本号显示得有样式
