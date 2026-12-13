@@ -212,16 +212,12 @@ const injectStyle = () => {
     position: absolute;
     margin: 0;
     overflow: hidden;
-    /* A real semi-transparent border sits INSIDE the box-shadow clip boundary: the outer
-       drop shadow is clipped to the border box, so the translucent white rim can only
-       show the dialog's own background beneath it, never the shadow. Draw the 4px rim as
-       the FIRST box-shadow layer instead -- shadows paint front-to-back, so the rim now
-       sits ON TOP of the drop shadow and its transparency blends with the shadow. The
-       rim follows border-radius just like a real border would. */
-    border: 0 !important;
-    box-shadow:
-        0 0 0 4px var(--ui-white-transparent),
-        0 12px 40px rgba(0, 0, 0, 0.35);
+    /* Keep the real 4px border from modal.css as the resize grip. It is part of the element
+       box, so getBoundingClientRect() includes it and the 10px edge band is measured from the
+       visible white rim -- dragging the rim resizes the window. A box-shadow rim would sit
+       OUTSIDE the rect: it cannot receive pointer events and shifts the resize band inward,
+       which is why the top/left-corner grips stopped working. */
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
     display: flex;
     flex-direction: column;
     /* Force border-box so the inline width/height we drive with match getBoundingClientRect,
@@ -267,6 +263,14 @@ const injectStyle = () => {
     /* Touch: a drag that begins on the title bar must not scroll or zoom the page underneath it. */
     touch-action: none;
     flex: 0 0 auto;
+}
+/* modal.css gives .header-item-title (and the merged-titlebar drag region) their own cursor,
+   which would otherwise win over the resize cursor inherited from the content element. The
+   thin top band resizes now, so let those children inherit whatever cursor updateCursor set.
+   Buttons keep their own pointer cursor -- they are interactive and never resize grips. */
+[class*="modal_header"][data-hm-window-titlebar] [class*="header-item-title"],
+[class*="modal_header"][data-hm-window-titlebar] [class*="dragRegion"] {
+    cursor: inherit;
 }
 /* Drop the full-screen backdrop so the window floats over the editor. */
 [class*="modal_modal-overlay"][data-hm-window-overlay],
@@ -523,11 +527,8 @@ const attach = content => {
         if (isCoarsePointer()) return;
         const dir = getDirection(ev.clientX, ev.clientY);
         const key = dirKey(dir);
-        // The title bar (top edge) stays a move cursor, not a resize grip, unless a corner.
-        if (key === 'n' && header && header.contains(ev.target)) {
-            content.style.cursor = '';
-            return;
-        }
+        // The top edge is a real resize grip now: only the thin band at the very top resizes,
+        // the rest of the title bar still drags the window. No special case for the header.
         content.style.cursor = CURSORS[key] || '';
     };
 
@@ -541,8 +542,6 @@ const attach = content => {
         if (e.button !== 0) return false;
         const dir = getDirection(e.clientX, e.clientY);
         if (!dir.n && !dir.s && !dir.e && !dir.w) return false;
-        // Don't hijack drags on the title bar (top edge).
-        if (header && header.contains(e.target) && dir.n && !dir.e && !dir.w) return false;
         // Never swallow a press on an interactive control, even one sitting flush against the
         // window edge -- the close button IS the top-right corner, so this is the common case,
         // not the corner case.
