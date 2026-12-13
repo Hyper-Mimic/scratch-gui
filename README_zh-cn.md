@@ -1,3 +1,7 @@
+# Hyper-Mimic/scratch-gui
+
+[English](README.md) | 简体中文
+
 scratch-gui 经修改以用于 HyperMimic。
 
 ## 设置
