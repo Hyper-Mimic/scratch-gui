@@ -153,7 +153,70 @@ const base = {
                     }]],
                 presets: ['@babel/preset-env', '@babel/preset-react']
             }
-        }]
+        },
+        {
+            test: /\.css$/,
+            exclude: [
+                path.resolve(__dirname, 'src/addons/preview/preview.css'),
+                path.resolve(__dirname, 'src/playground/addon-preview.css')
+            ],
+            use: [{
+                loader: 'style-loader'
+            }, {
+                loader: 'css-loader',
+                options: {
+                    modules: true,
+                    importLoaders: 1,
+                    localIdentName: '[name]_[local]_[hash:base64:5]',
+                    camelCase: true
+                }
+            }, {
+                loader: 'postcss-loader',
+                options: {
+                    ident: 'postcss',
+                    plugins: function () {
+                        return [
+                            postcssImport,
+                            postcssVars,
+                            autoprefixer
+                        ];
+                    }
+                }
+            }]
+        },
+        {
+            // The addon preview stylesheets use plain global classnames
+            // (JSX className strings and the original ScratchAddons .edm-*
+            // selectors must match verbatim), so they bypass CSS modules.
+            // Note: this css-loader version does not honor :global{} blocks,
+            // so these files must NOT be wrapped in :global{}.
+            test: /(?:addons[\\/]preview[\\/]preview\.css|playground[\\/]addon-preview\.css)$/,
+            use: [{
+                loader: 'style-loader'
+            }, {
+                loader: 'css-loader',
+                options: {
+                    modules: false,
+                    importLoaders: 1
+                }
+            }, {
+                loader: 'postcss-loader',
+                options: {
+                    ident: 'postcss',
+                    plugins: function () {
+                        return [
+                            postcssImport,
+                            postcssVars,
+                            autoprefixer
+                        ];
+                    }
+                }
+            }]
+        }
+    ],
+    // Note: src/playground/addon-preview.css intentionally uses this same
+    // modules:true rule and keeps its classnames global via :global{...}
+    // wrapping, so the JSX className strings match.
     },
     plugins: [
         new CopyWebpackPlugin({
@@ -227,7 +290,6 @@ module.exports = [
             'fullscreen': './src/playground/fullscreen.jsx',
             'embed': './src/playground/embed.jsx',
             'addon-settings': './src/playground/addon-settings.jsx',
-            'addon-preview': './src/playground/addon-preview.jsx',
             'credits': './src/playground/credits/credits.jsx'
         },
         output: {
@@ -267,7 +329,7 @@ module.exports = [
                 chunks: ['editor'],
                 template: 'src/playground/index.ejs',
                 filename: 'editor.html',
-                title: `${APP_NAME} - Combining  practicality, speed, and elegance`,
+                title: `${APP_NAME} - Combining practicality, speed, and elegance`,
                 isEditor: true,
                 ...htmlWebpackPluginCommon
             }),
@@ -297,13 +359,6 @@ module.exports = [
                 template: 'src/playground/simple.ejs',
                 filename: 'addons.html',
                 title: `Addon Settings - ${APP_NAME}`,
-                ...htmlWebpackPluginCommon
-            }),
-            new HtmlWebpackPlugin({
-                chunks: ['addon-preview'],
-                template: 'src/playground/simple.ejs',
-                filename: 'addon-preview.html',
-                title: `Addon Preview - ${APP_NAME}`,
                 ...htmlWebpackPluginCommon
             }),
             new HtmlWebpackPlugin({
